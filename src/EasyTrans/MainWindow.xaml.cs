@@ -456,12 +456,17 @@ public partial class MainWindow : Window
         {
             var key = Marshal.ReadInt32(lParam);
             if (key == VK_RETURN && GetAsyncKeyState(VK_SHIFT) >= 0 &&
-                _scanning && Interlocked.CompareExchange(ref _autoSendBusy, 1, 0) == 0)
+                (_scanning || _facebookScanning) && Interlocked.CompareExchange(ref _autoSendBusy, 1, 0) == 0)
             {
                 var foreground = GetForegroundWindow();
                 if (IsKakaoTalkWindow(foreground))
                 {
                     Dispatcher.BeginInvoke(new Action(async () => await AutoTranslateAndSendAsync(foreground)));
+                    return (IntPtr)1;
+                }
+                if (_facebookScanning && IsChromeWindow(foreground))
+                {
+                    Dispatcher.BeginInvoke(new Action(async () => await AutoTranslateAndSendFacebookAsync(foreground)));
                     return (IntPtr)1;
                 }
                 Interlocked.Exchange(ref _autoSendBusy, 0);
@@ -476,6 +481,128 @@ public partial class MainWindow : Window
         GetWindowThreadProcessId(hwnd, out var processId);
         try { return Process.GetProcessById((int)processId).ProcessName.Equals("KakaoTalk", StringComparison.OrdinalIgnoreCase); }
         catch { return false; }
+    }
+
+    private static bool IsChromeWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(hwnd, out var processId);
+        try { return Process.GetProcessById((int)processId).ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
+
+    private async Task AutoTranslateAndSendFacebookAsync(IntPtr chromeWindow)
+    {
+        try
+        {
+            if (!IsChromeWindow(GetForegroundWindow())) return;
+            GetWindowThreadProcessId(chromeWindow, out var processId);
+            using var process = Process.GetProcessById((int)processId);
+            var title = SafeTitle(process);
+            var conversation = _conversations.FirstOrDefault(c =>
+                c.Messenger == "Facebook" && c.Title.Equals(title, StringComparison.OrdinalIgnoreCase));
+            if (conversation == null)
+            {
+                ActivityText.Text = "Facebook 대화창을 목록에서 확인하지 못했습니다. 감지를 켠 뒤 다시 시도해 주세요.";
+                return;
+            }
+
+            // Chrome exposes Messenger's focused composer through UI Automation on supported builds.
+            // Never allow the original Korean text to fall through if the composer cannot be verified.
+            AutomationElement? input = AutomationElement.FocusedElement;
+            for (var depth = 0; input != null && depth < 10; depth++)
+            {
+                try
+                {
+                    if ((input.Current.ControlType == ControlType.Edit ||
+                         input.Current.ControlType == ControlType.Document) &&
+                        input.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern) &&
+                        !((ValuePattern)pattern).Current.IsReadOnly)
+                        break;
+                    input = TreeWalker.ControlViewWalker.GetParent(input);
+                }
+                catch { input = null; }
+            }
+
+            if (input == null || !input.TryGetCurrentPattern(ValuePattern.Pattern, out var valueObject) ||
+                ((ValuePattern)valueObject).Current.IsReadOnly)
+            {
+                ActivityText.Text = "Facebook 입력칸을 확인하지 못해 전송을 차단했습니다. 입력칸을 클릭한 뒤 다시 Enter를 눌러 주세요.";
+                LogEvent("WARN", "Facebook composer UI Automation ValuePattern unavailable; original send blocked.");
+                return;
+            }
+
+            var valuePattern = (ValuePattern)valueObject;
+            var original = valuePattern.Current.Value?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(original))
+            {
+                ActivityText.Text = "Facebook 입력 내용이 없어 전송하지 않았습니다.";
+                return;
+            }
+
+            ActivityText.Text = $"{conversation.Title}: Facebook 메시지 번역 중...";
+            var translated = original;
+            if (SendModeBox.SelectedIndex != 2)
+            {
+                var payload = JsonSerializer.Serialize(new
+                {
+                    text = original,
+                    source = "ko",
+                    target = conversation.TargetLanguage,
+                    back_translate = false
+                });
+                using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+                using var response = await Http.PostAsync("http://192.168.0.102:8000/translate", content);
+                response.EnsureSuccessStatusCode();
+                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                translated = FindTranslation(document.RootElement);
+                if (string.IsNullOrWhiteSpace(translated))
+                {
+                    ActivityText.Text = "번역 결과가 없어 Facebook 전송을 차단했습니다. 원문은 입력칸에 남아 있습니다.";
+                    return;
+                }
+            }
+
+            var outgoing = SendModeBox.SelectedIndex switch
+            {
+                1 => original + Environment.NewLine + translated,
+                2 => original,
+                _ => translated
+            };
+
+            if (!IsChromeWindow(GetForegroundWindow()))
+            {
+                ActivityText.Text = "Chrome 창이 바뀌어 Facebook 전송을 보류했습니다.";
+                return;
+            }
+
+            input.SetFocus();
+            valuePattern.SetValue(outgoing);
+            await Task.Delay(200);
+            if (!string.Equals(valuePattern.Current.Value, outgoing, StringComparison.Ordinal))
+            {
+                ActivityText.Text = "Facebook 번역문 적용을 확인하지 못해 전송을 차단했습니다.";
+                LogEvent("ERROR", "Facebook composer rejected translated text; original send blocked.");
+                return;
+            }
+
+            _sendingSyntheticEnter = true;
+            keybd_event(VK_RETURN, 0, 0, UIntPtr.Zero);
+            keybd_event(VK_RETURN, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            _sendingSyntheticEnter = false;
+            ActivityText.Text = $"{conversation.Title}: Facebook 번역문 전송 완료";
+            LogEvent("INFO", $"Facebook automatic message translated and sent to {title}");
+        }
+        catch (Exception ex)
+        {
+            _sendingSyntheticEnter = false;
+            ActivityText.Text = "Facebook 번역·전송 오류 - 원문 전송은 차단했습니다.";
+            LogEvent("ERROR", "Facebook automatic translate/send failed: " + ex);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _autoSendBusy, 0);
+        }
     }
 
     private async Task AutoTranslateAndSendAsync(IntPtr kakaoWindow)
