@@ -371,8 +371,7 @@ public partial class MainWindow : Window
         try
         {
             if (!IsKakaoTalkWindow(GetForegroundWindow())) return;
-            var processId = 0u;
-            GetWindowThreadProcessId(kakaoWindow, out processId);
+            GetWindowThreadProcessId(kakaoWindow, out var processId);
             using var process = Process.GetProcessById((int)processId);
             var title = SafeTitle(process);
             var conversation = _conversations.FirstOrDefault(c =>
@@ -384,36 +383,17 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var root = AutomationElement.FromHandle(kakaoWindow);
-            var edits = root.FindAll(TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
-            AutomationElement? input = null;
-            ValuePattern? valuePattern = null;
-            double bottom = double.MinValue;
-            foreach (AutomationElement edit in edits)
+            // KakaoTalk's message editor is often exposed as RICHEDIT50W without UIA ValuePattern.
+            // Locate the actual native child control instead of relying only on UI Automation.
+            var inputHandle = FindKakaoMessageInput(kakaoWindow);
+            if (inputHandle == IntPtr.Zero)
             {
-                try
-                {
-                    if (!edit.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern)) continue;
-                    var candidate = (ValuePattern)pattern;
-                    var rect = edit.Current.BoundingRectangle;
-                    if (!candidate.Current.IsReadOnly && rect.Bottom > bottom)
-                    {
-                        input = edit;
-                        valuePattern = candidate;
-                        bottom = rect.Bottom;
-                    }
-                }
-                catch { }
-            }
-
-            if (input == null || valuePattern == null)
-            {
-                ActivityText.Text = "카카오톡 입력창을 찾지 못했습니다. 입력창을 클릭한 뒤 다시 시도해 주세요.";
+                ActivityText.Text = "카카오톡 메시지 입력칸을 찾지 못했습니다. 대화창 아래 입력란을 한 번 클릭한 뒤 다시 Enter를 눌러 주세요.";
+                LogEvent("WARN", "KakaoTalk native message input control was not found.");
                 return;
             }
 
-            var original = valuePattern.Current.Value?.Trim() ?? "";
+            var original = ReadNativeControlText(inputHandle).Trim();
             if (string.IsNullOrWhiteSpace(original))
             {
                 ActivityText.Text = "입력 내용이 없어 전송하지 않았습니다.";
@@ -451,14 +431,25 @@ public partial class MainWindow : Window
                 return;
             }
 
-            input.SetFocus();
-            valuePattern.SetValue(outgoing);
+            SetForegroundWindow(kakaoWindow);
+            SetFocus(inputHandle);
+            SendMessageText(inputHandle, WM_SETTEXT, IntPtr.Zero, outgoing);
             await Task.Delay(180);
+            var written = ReadNativeControlText(inputHandle);
+            if (!string.Equals(written, outgoing, StringComparison.Ordinal))
+            {
+                ActivityText.Text = "번역문을 입력칸에 적용하지 못했습니다. 원문은 전송하지 않았습니다.";
+                LogEvent("ERROR", "KakaoTalk message editor did not accept WM_SETTEXT.");
+                return;
+            }
+
+            SetFocus(inputHandle);
             _sendingSyntheticEnter = true;
             keybd_event(VK_RETURN, 0, 0, UIntPtr.Zero);
             keybd_event(VK_RETURN, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
             _sendingSyntheticEnter = false;
             ActivityText.Text = $"{conversation.Title}: 번역문 자동 전송 완료";
+            LogEvent("INFO", $"Automatic message translated and sent to {title}");
         }
         catch (Exception ex)
         {
@@ -470,6 +461,36 @@ public partial class MainWindow : Window
         {
             Interlocked.Exchange(ref _autoSendBusy, 0);
         }
+    }
+
+    private static IntPtr FindKakaoMessageInput(IntPtr window)
+    {
+        IntPtr best = IntPtr.Zero;
+        var bestBottom = int.MinValue;
+        EnumChildWindows(window, (child, _) =>
+        {
+            if (!IsWindowVisible(child) || !IsWindowEnabled(child)) return true;
+            var className = new StringBuilder(128);
+            GetClassName(child, className, className.Capacity);
+            var name = className.ToString();
+            if (!name.Contains("RICHEDIT", StringComparison.OrdinalIgnoreCase) &&
+                !name.Equals("EDIT", StringComparison.OrdinalIgnoreCase)) return true;
+            if (!GetWindowRect(child, out var rect)) return true;
+            var height = rect.Bottom - rect.Top;
+            if (height < 18 || rect.Bottom <= bestBottom) return true;
+            best = child;
+            bestBottom = rect.Bottom;
+            return true;
+        }, IntPtr.Zero);
+        return best;
+    }
+
+    private static string ReadNativeControlText(IntPtr control)
+    {
+        var length = (int)SendMessage(control, WM_GETTEXTLENGTH, IntPtr.Zero, IntPtr.Zero);
+        var buffer = new StringBuilder(Math.Clamp(length + 2, 256, 32768));
+        SendMessageText(control, WM_GETTEXT, (IntPtr)buffer.Capacity, buffer);
+        return buffer.ToString();
     }
 
     private async void TranslateAndSend_Click(object sender, RoutedEventArgs e)
@@ -631,6 +652,31 @@ public partial class MainWindow : Window
         }
         catch { }
     }
+
+    private const uint WM_GETTEXT = 0x000D;
+    private const uint WM_GETTEXTLENGTH = 0x000E;
+    private const uint WM_SETTEXT = 0x000C;
+
+    private delegate bool EnumChildProc(IntPtr hwnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(IntPtr parent, EnumChildProc callback, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, StringBuilder className, int maxCount);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowEnabled(IntPtr hwnd);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessageText(IntPtr hwnd, uint message, IntPtr wParam, StringBuilder lParam);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessageText(IntPtr hwnd, uint message, IntPtr wParam, string lParam);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetFocus(IntPtr hwnd);
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hwnd);
 
     private const int WH_KEYBOARD_LL = 13;
     private const int WM_KEYDOWN = 0x0100;
