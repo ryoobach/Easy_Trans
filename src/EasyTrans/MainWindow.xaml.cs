@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, HashSet<string>> _seenLines = new(StringComparer.OrdinalIgnoreCase);
     private OcrEngine? _ocrEngine;
     private bool _scanning;
+    private bool _facebookScanning;
     private bool _ocrBusy;
     private IntPtr _keyboardHook;
     private LowLevelKeyboardProc? _keyboardProc;
@@ -44,8 +45,8 @@ public partial class MainWindow : Window
         LoadSettings();
         _scanTimer.Tick += async (_, _) =>
         {
-            ScanKakaoTalk();
-            await PollKakaoTalkMessagesAsync();
+            if (_scanning) { ScanKakaoTalk(); await PollKakaoTalkMessagesAsync(); }
+            if (_facebookScanning) { ScanFacebookMessenger(); await PollFacebookMessagesAsync(); }
         };
         Loaded += async (_, _) =>
         {
@@ -188,6 +189,102 @@ public partial class MainWindow : Window
             _conversations.Add(setting);
         }
         SaveSettings();
+    }
+
+    private void FacebookConnect_Click(object sender, RoutedEventArgs e)
+    {
+        _facebookScanning = !_facebookScanning;
+        if (_facebookScanning)
+        {
+            FacebookConnectButton.Content = "Facebook 감지 중지";
+            ScanFacebookMessenger();
+            _scanTimer.Start();
+            ActivityText.Text = "Chrome에서 Facebook Messenger 대화창을 열어 두세요. 새 외국어 메시지를 감지합니다.";
+            _ = PollFacebookMessagesAsync();
+        }
+        else
+        {
+            if (!_scanning) _scanTimer.Stop();
+            FacebookConnectButton.Content = "Facebook Messenger";
+            ActivityText.Text = "Facebook Messenger 감지를 중지했습니다.";
+        }
+    }
+
+    private void ScanFacebookMessenger()
+    {
+        var windows = Process.GetProcessesByName("chrome")
+            .Where(p => !p.HasExited && p.MainWindowHandle != IntPtr.Zero)
+            .Select(p => new { Title = SafeTitle(p), Handle = p.MainWindowHandle })
+            .Where(w => w.Title.Contains("Messenger", StringComparison.OrdinalIgnoreCase) ||
+                        w.Title.Contains("Facebook", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(w => w.Title, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+
+        foreach (var window in windows)
+        {
+            var title = window.Title;
+            var key = "Facebook|" + title;
+            if (_conversations.Any(c => c.Messenger == "Facebook" && c.Key == key)) continue;
+            if (!_saved.TryGetValue(key, out var setting))
+            {
+                setting = new ConversationSetting { Messenger = "Facebook", Title = title, Key = key, TargetLanguage = "en" };
+                _saved[key] = setting;
+            }
+            _conversations.Add(setting);
+        }
+        SaveSettings();
+    }
+
+    private async Task PollFacebookMessagesAsync()
+    {
+        if (_ocrBusy || _ocrEngine == null || !_facebookScanning) return;
+        _ocrBusy = true;
+        try
+        {
+            var windows = Process.GetProcessesByName("chrome")
+                .Where(p => !p.HasExited && p.MainWindowHandle != IntPtr.Zero)
+                .Select(p => new { Title = SafeTitle(p), Handle = p.MainWindowHandle })
+                .Where(w => w.Title.Contains("Messenger", StringComparison.OrdinalIgnoreCase) ||
+                            w.Title.Contains("Facebook", StringComparison.OrdinalIgnoreCase))
+                .GroupBy(w => w.Title, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+
+            foreach (var window in windows)
+            {
+                var key = "Facebook|" + window.Title;
+                var conversation = _conversations.FirstOrDefault(c => c.Key == key);
+                if (conversation == null) continue;
+                var lines = await ReadWindowTextAsync(window.Handle);
+                if (lines.Count == 0) continue;
+                if (!_seenLines.TryGetValue(key, out var seen))
+                {
+                    seen = new HashSet<string>(StringComparer.Ordinal);
+                    _seenLines[key] = seen;
+                    foreach (var line in lines) seen.Add(NormalizeLine(line));
+                    OcrStatusText.Text = "Facebook Messenger: 새 메시지 감지 대기 중";
+                    continue;
+                }
+
+                foreach (var line in lines)
+                {
+                    var normalized = NormalizeLine(line);
+                    if (normalized.Length < 3 || !seen.Add(normalized)) continue;
+                    if (seen.Count > 600) { seen.Clear(); seen.Add(normalized); }
+                    if (ContainsKorean(normalized)) continue;
+                    OcrStatusText.Text = "Facebook Messenger: 새 메시지 번역 중...";
+                    var translated = await TranslateIncomingAsync(normalized);
+                    if (!string.IsNullOrWhiteSpace(translated))
+                    {
+                        LatestTranslationText.Text = $"Facebook Messenger\\n{normalized}\\n↓\\n{translated}";
+                        OcrStatusText.Text = "Facebook 새 메시지 번역 완료";
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            OcrStatusText.Text = "Facebook OCR 오류: " + ex.Message;
+            LogEvent("ERROR", "Facebook Messenger OCR error: " + ex);
+        }
+        finally { _ocrBusy = false; }
     }
 
     private async Task PollKakaoTalkMessagesAsync()
