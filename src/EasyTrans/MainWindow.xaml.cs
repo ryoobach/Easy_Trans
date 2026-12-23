@@ -13,6 +13,7 @@ public partial class MainWindow : Window
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(3) };
     private readonly DispatcherTimer _scanTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer _languageRefreshTimer = new() { Interval = TimeSpan.FromMinutes(5) };
     private readonly string _settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Easy_Trans", "conversations.json");
     private readonly ObservableCollection<ConversationSetting> _conversations = new();
     private readonly Dictionary<string, ConversationSetting> _saved = new(StringComparer.OrdinalIgnoreCase);
@@ -25,8 +26,14 @@ public partial class MainWindow : Window
         ConversationGrid.Columns[2].SetValue(DataGridComboBoxColumn.ItemsSourceProperty, Languages.All);
         LoadSettings();
         _scanTimer.Tick += (_, _) => ScanKakaoTalk();
-        Loaded += async (_, _) => await CheckTranslationServerAsync();
-        Closed += (_, _) => SaveSettings();
+        Loaded += async (_, _) =>
+        {
+            await CheckTranslationServerAsync();
+            await RefreshLanguagesAsync();
+            _languageRefreshTimer.Tick += async (_, _) => await RefreshLanguagesAsync();
+            _languageRefreshTimer.Start();
+        };
+        Closed += (_, _) => { _languageRefreshTimer.Stop(); SaveSettings(); };
     }
 
     private async Task CheckTranslationServerAsync()
@@ -37,6 +44,79 @@ public partial class MainWindow : Window
             ServerStatusText.Text = response.IsSuccessStatusCode ? "번역 서버 연결됨" : "번역 서버 응답 오류";
         }
         catch { ServerStatusText.Text = "번역 서버 연결 안 됨"; }
+    }
+
+
+    private async Task RefreshLanguagesAsync()
+    {
+        try
+        {
+            using var response = await Http.GetAsync("http://192.168.0.102:8000/languages");
+            response.EnsureSuccessStatusCode();
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var root = document.RootElement;
+            JsonElement items = root;
+
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                if (root.TryGetProperty("languages", out var languages)) items = languages;
+                else if (root.TryGetProperty("supported_languages", out var supported)) items = supported;
+            }
+
+            var refreshed = new List<LanguageOption>();
+            if (items.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in items.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.String)
+                    {
+                        var value = item.GetString();
+                        if (!string.IsNullOrWhiteSpace(value))
+                            refreshed.Add(new LanguageOption { Code = value, Name = value });
+                    }
+                    else if (item.ValueKind == JsonValueKind.Object)
+                    {
+                        var code = ReadJsonString(item, "code", "id", "value", "language");
+                        var name = ReadJsonString(item, "name", "label", "display_name", "native_name");
+                        if (!string.IsNullOrWhiteSpace(code))
+                            refreshed.Add(new LanguageOption { Code = code, Name = string.IsNullOrWhiteSpace(name) ? code : name });
+                    }
+                }
+            }
+
+            if (refreshed.Count == 0) return;
+
+            var selectedCodes = _conversations.ToDictionary(c => c.Key, c => c.TargetLanguage);
+            Languages.All.Clear();
+            foreach (var language in refreshed
+                .GroupBy(x => x.Code, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First()))
+                Languages.All.Add(language);
+
+            foreach (var conversation in _conversations)
+                if (selectedCodes.TryGetValue(conversation.Key, out var code))
+                    conversation.TargetLanguage = code;
+
+            ConversationGrid.Items.Refresh();
+            ServerStatusText.Text = $"번역 서버 연결됨 · 언어 {Languages.All.Count}개";
+        }
+        catch
+        {
+            // Keep the last known language list when the server is temporarily unavailable.
+        }
+    }
+
+    private static string ReadJsonString(JsonElement element, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String)
+            {
+                var text = value.GetString();
+                if (!string.IsNullOrWhiteSpace(text)) return text;
+            }
+        }
+        return "";
     }
 
     private void KakaoConnect_Click(object sender, RoutedEventArgs e)
