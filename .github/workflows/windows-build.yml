@@ -33,6 +33,7 @@ jobs:
       - name: Package one-extract artifact
         shell: pwsh
         run: |
+          $version = "${{ steps.version.outputs.version }}"
           New-Item -ItemType Directory -Force -Path artifact | Out-Null
           Copy-Item publish/Easy_Trans.exe "artifact/Easy_Trans_$version.exe"
           Set-Content -Path artifact/실행방법.txt -Encoding UTF8 -Value @("압축을 한 번 풀고 Easy_Trans.exe를 실행하세요.","번역 서버는 Zorin PC의 192.168.0.102:8000을 사용합니다.")
