@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using System.Runtime.InteropServices;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Windows.Storage.Streams;
@@ -28,6 +29,10 @@ public partial class MainWindow : Window
     private OcrEngine? _ocrEngine;
     private bool _scanning;
     private bool _ocrBusy;
+    private IntPtr _keyboardHook;
+    private LowLevelKeyboardProc? _keyboardProc;
+    private int _autoSendBusy;
+    private volatile bool _sendingSyntheticEnter;
 
     public MainWindow()
     {
@@ -51,7 +56,7 @@ public partial class MainWindow : Window
                 ? "Windows OCR 언어가 설치되지 않았습니다. 한국어 OCR 언어 팩을 확인해 주세요."
                 : "카카오톡 새 메시지 OCR 대기 중";
         };
-        Closed += (_, _) => { _scanTimer.Stop(); _languageRefreshTimer.Stop(); SaveSettings(); };
+        Closed += (_, _) => { _scanTimer.Stop(); _languageRefreshTimer.Stop(); RemoveKeyboardHook(); SaveSettings(); };
     }
 
     private async Task CheckTranslationServerAsync()
@@ -127,16 +132,18 @@ public partial class MainWindow : Window
         _scanning = !_scanning;
         if (_scanning)
         {
-            KakaoConnectButton.Content = "카카오톡 감지 중지";
+            KakaoConnectButton.Content = "자동 번역 중지";
+            InstallKeyboardHook();
             ScanKakaoTalk();
             _scanTimer.Start();
-            ActivityText.Text = "새 외국어 메시지를 감지해 한국어 번역을 표시합니다.";
+            ActivityText.Text = "자동 번역·전송 사용 중: 카카오톡 입력 후 Enter를 누르세요.";
             _ = PollKakaoTalkMessagesAsync();
         }
         else
         {
             _scanTimer.Stop();
-            KakaoConnectButton.Content = "카카오톡 감지 시작";
+            RemoveKeyboardHook();
+            KakaoConnectButton.Content = "자동 번역 시작";
             ActivityText.Text = "대화창 감지를 중지했습니다.";
         }
     }
@@ -302,6 +309,164 @@ public partial class MainWindow : Window
     private static bool ContainsKorean(string text) => text.Count(c => c >= '\uAC00' && c <= '\uD7A3') >= 2;
     private static string NormalizeLine(string text) => string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
+    private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+    private void InstallKeyboardHook()
+    {
+        if (_keyboardHook != IntPtr.Zero) return;
+        _keyboardProc = KeyboardHookCallback;
+        using var process = Process.GetCurrentProcess();
+        using var module = process.MainModule!;
+        _keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, _keyboardProc, GetModuleHandle(module.ModuleName), 0);
+        ActivityText.Text = _keyboardHook == IntPtr.Zero
+            ? "키보드 자동 번역 연결 실패"
+            : "자동 번역·전송 대기 중입니다. 카카오톡에서 Enter를 누르세요.";
+    }
+
+    private void RemoveKeyboardHook()
+    {
+        if (_keyboardHook != IntPtr.Zero)
+        {
+            UnhookWindowsHookEx(_keyboardHook);
+            _keyboardHook = IntPtr.Zero;
+        }
+        _keyboardProc = null;
+    }
+
+    private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode >= 0 && !_sendingSyntheticEnter &&
+            (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN))
+        {
+            var key = Marshal.ReadInt32(lParam);
+            if (key == VK_RETURN && GetAsyncKeyState(VK_SHIFT) >= 0 &&
+                _scanning && Interlocked.CompareExchange(ref _autoSendBusy, 1, 0) == 0)
+            {
+                var foreground = GetForegroundWindow();
+                if (IsKakaoTalkWindow(foreground))
+                {
+                    Dispatcher.BeginInvoke(new Action(async () => await AutoTranslateAndSendAsync(foreground)));
+                    return (IntPtr)1;
+                }
+                Interlocked.Exchange(ref _autoSendBusy, 0);
+            }
+        }
+        return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+    }
+
+    private static bool IsKakaoTalkWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(hwnd, out var processId);
+        try { return Process.GetProcessById((int)processId).ProcessName.Equals("KakaoTalk", StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
+
+    private async Task AutoTranslateAndSendAsync(IntPtr kakaoWindow)
+    {
+        try
+        {
+            if (!IsKakaoTalkWindow(GetForegroundWindow())) return;
+            var processId = 0u;
+            GetWindowThreadProcessId(kakaoWindow, out processId);
+            using var process = Process.GetProcessById((int)processId);
+            var title = SafeTitle(process);
+            var conversation = _conversations.FirstOrDefault(c =>
+                c.Messenger == "카카오톡" && c.Title.Equals(title, StringComparison.OrdinalIgnoreCase));
+            if (conversation == null)
+            {
+                ActivityText.Text = "대화방을 목록에 등록하는 중입니다. 잠시 후 다시 Enter를 눌러 주세요.";
+                ScanKakaoTalk();
+                return;
+            }
+
+            var root = AutomationElement.FromHandle(kakaoWindow);
+            var edits = root.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
+            AutomationElement? input = null;
+            ValuePattern? valuePattern = null;
+            double bottom = double.MinValue;
+            foreach (AutomationElement edit in edits)
+            {
+                try
+                {
+                    if (!edit.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern)) continue;
+                    var candidate = (ValuePattern)pattern;
+                    var rect = edit.Current.BoundingRectangle;
+                    if (!candidate.Current.IsReadOnly && rect.Bottom > bottom)
+                    {
+                        input = edit;
+                        valuePattern = candidate;
+                        bottom = rect.Bottom;
+                    }
+                }
+                catch { }
+            }
+
+            if (input == null || valuePattern == null)
+            {
+                ActivityText.Text = "카카오톡 입력창을 찾지 못했습니다. 입력창을 클릭한 뒤 다시 시도해 주세요.";
+                return;
+            }
+
+            var original = valuePattern.Current.Value?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(original))
+            {
+                ActivityText.Text = "입력 내용이 없어 전송하지 않았습니다.";
+                return;
+            }
+
+            ActivityText.Text = $"{conversation.Title}: 자동 번역 중...";
+            var payload = JsonSerializer.Serialize(new
+            {
+                text = original,
+                source = "ko",
+                target = conversation.TargetLanguage,
+                back_translate = false
+            });
+            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+            using var response = await Http.PostAsync("http://192.168.0.102:8000/translate", content);
+            response.EnsureSuccessStatusCode();
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var translated = FindTranslation(document.RootElement);
+            if (string.IsNullOrWhiteSpace(translated))
+            {
+                ActivityText.Text = "번역 결과가 없어 전송하지 않았습니다. 원문은 입력창에 남아 있습니다.";
+                return;
+            }
+
+            var outgoing = SendModeBox.SelectedIndex switch
+            {
+                1 => original + Environment.NewLine + translated,
+                2 => original,
+                _ => translated
+            };
+            if (!IsKakaoTalkWindow(GetForegroundWindow()))
+            {
+                ActivityText.Text = "카카오톡 창이 활성화되지 않아 전송을 보류했습니다.";
+                return;
+            }
+
+            input.SetFocus();
+            valuePattern.SetValue(outgoing);
+            await Task.Delay(180);
+            _sendingSyntheticEnter = true;
+            keybd_event(VK_RETURN, 0, 0, UIntPtr.Zero);
+            keybd_event(VK_RETURN, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            _sendingSyntheticEnter = false;
+            ActivityText.Text = $"{conversation.Title}: 번역문 자동 전송 완료";
+        }
+        catch (Exception ex)
+        {
+            _sendingSyntheticEnter = false;
+            ActivityText.Text = "자동 번역·전송 오류: " + ex.Message;
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _autoSendBusy, 0);
+        }
+    }
+
     private async void TranslateAndSend_Click(object sender, RoutedEventArgs e)
     {
         if (ConversationGrid.SelectedItem is not ConversationSetting conversation)
@@ -415,6 +580,28 @@ public partial class MainWindow : Window
         }
         catch { }
     }
+
+    private const int WH_KEYBOARD_LL = 13;
+    private const int WM_KEYDOWN = 0x0100;
+    private const int WM_SYSKEYDOWN = 0x0104;
+    private const int VK_RETURN = 0x0D;
+    private const int VK_SHIFT = 0x10;
+    private const uint KEYEVENTF_KEYUP = 0x0002;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc callback, IntPtr module, uint threadId);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")]
+    private static extern IntPtr CallNextHookEx(IntPtr hook, int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    private static extern IntPtr GetModuleHandle(string? moduleName);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int virtualKey);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
