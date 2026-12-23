@@ -27,14 +27,14 @@ jobs:
           $version = "${{ steps.version.outputs.version }}"
           $xamlPath = "src/EasyTrans/MainWindow.xaml"
           $xaml = Get-Content $xamlPath -Raw
-          $xaml = $xaml -replace 'v0\\.03', "v$version"
+          $xaml = [regex]::Replace($xaml, 'Text="v[^"]+"', "Text=`"v$version`"")
           Set-Content -Path $xamlPath -Value $xaml -Encoding UTF8
-          dotnet publish src/EasyTrans/EasyTrans.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -p:FileVersion="$version.0" -o publish
+          dotnet publish src/EasyTrans/EasyTrans.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -p:AssemblyVersion="$version.0.0" -p:FileVersion="$version.0.0" -p:InformationalVersion=$version -o publish
       - name: Package one-extract artifact
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path artifact | Out-Null
-          Copy-Item publish/Easy_Trans.exe artifact/
+          Copy-Item publish/Easy_Trans.exe "artifact/Easy_Trans_$version.exe"
           Set-Content -Path artifact/실행방법.txt -Encoding UTF8 -Value @("압축을 한 번 풀고 Easy_Trans.exe를 실행하세요.","번역 서버는 Zorin PC의 192.168.0.102:8000을 사용합니다.")
       - uses: actions/upload-artifact@v4
         with:
