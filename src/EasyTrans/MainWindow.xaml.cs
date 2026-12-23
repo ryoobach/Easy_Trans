@@ -215,8 +215,7 @@ public partial class MainWindow : Window
         var windows = Process.GetProcessesByName("chrome")
             .Where(p => !p.HasExited && p.MainWindowHandle != IntPtr.Zero)
             .Select(p => new { Title = SafeTitle(p), Handle = p.MainWindowHandle })
-            .Where(w => w.Title.Contains("Messenger", StringComparison.OrdinalIgnoreCase) ||
-                        w.Title.Contains("Facebook", StringComparison.OrdinalIgnoreCase))
+            .Where(w => !string.IsNullOrWhiteSpace(w.Title))
             .GroupBy(w => w.Title, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
 
         foreach (var window in windows)
@@ -243,8 +242,7 @@ public partial class MainWindow : Window
             var windows = Process.GetProcessesByName("chrome")
                 .Where(p => !p.HasExited && p.MainWindowHandle != IntPtr.Zero)
                 .Select(p => new { Title = SafeTitle(p), Handle = p.MainWindowHandle })
-                .Where(w => w.Title.Contains("Messenger", StringComparison.OrdinalIgnoreCase) ||
-                            w.Title.Contains("Facebook", StringComparison.OrdinalIgnoreCase))
+                .Where(w => !string.IsNullOrWhiteSpace(w.Title))
                 .GroupBy(w => w.Title, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
 
             foreach (var window in windows)
