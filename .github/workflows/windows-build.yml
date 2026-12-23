@@ -25,6 +25,10 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ steps.version.outputs.version }}"
+          $xamlPath = "src/EasyTrans/MainWindow.xaml"
+          $xaml = Get-Content $xamlPath -Raw
+          $xaml = $xaml -replace 'v0\.03', "v$version"
+          Set-Content -Path $xamlPath -Value $xaml -Encoding UTF8
           dotnet publish src/EasyTrans/EasyTrans.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -p:FileVersion="$version.0" -o publish
       - name: Package one-extract artifact
         shell: pwsh
