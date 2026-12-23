@@ -302,6 +302,98 @@ public partial class MainWindow : Window
     private static bool ContainsKorean(string text) => text.Count(c => c >= '\uAC00' && c <= '\uD7A3') >= 2;
     private static string NormalizeLine(string text) => string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
+    private async void TranslateAndSend_Click(object sender, RoutedEventArgs e)
+    {
+        if (ConversationGrid.SelectedItem is not ConversationSetting conversation)
+        {
+            ActivityText.Text = "먼저 목록에서 카카오톡 대화방을 선택해 주세요.";
+            return;
+        }
+
+        var process = Process.GetProcessesByName("KakaoTalk")
+            .FirstOrDefault(p => !p.HasExited && string.Equals(SafeTitle(p), conversation.Title, StringComparison.OrdinalIgnoreCase));
+        if (process == null || process.MainWindowHandle == IntPtr.Zero)
+        {
+            ActivityText.Text = "선택한 카카오톡 대화창을 찾지 못했습니다.";
+            return;
+        }
+
+        try
+        {
+            var root = AutomationElement.FromHandle(process.MainWindowHandle);
+            var edits = root.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
+            AutomationElement? input = null;
+            double bottom = double.MinValue;
+            foreach (AutomationElement edit in edits)
+            {
+                try
+                {
+                    if (!edit.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern)) continue;
+                    var value = ((ValuePattern)pattern).Current.Value;
+                    var rect = edit.Current.BoundingRectangle;
+                    if (rect.Bottom > bottom && !((ValuePattern)pattern).Current.IsReadOnly)
+                    {
+                        input = edit;
+                        bottom = rect.Bottom;
+                    }
+                }
+                catch { }
+            }
+
+            if (input == null || !input.TryGetCurrentPattern(ValuePattern.Pattern, out var inputPattern))
+            {
+                ActivityText.Text = "카카오톡 입력창을 찾지 못했습니다. 대화창을 열어 다시 시도해 주세요.";
+                return;
+            }
+
+            var valuePattern = (ValuePattern)inputPattern;
+            var original = valuePattern.Current.Value?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(original))
+            {
+                ActivityText.Text = "카카오톡 입력창에 보낼 문장을 먼저 입력해 주세요.";
+                input.SetFocus();
+                return;
+            }
+
+            var translated = original;
+            if (SendModeBox.SelectedIndex != 2)
+            {
+                ActivityText.Text = "입력한 문장을 번역하고 있습니다...";
+                var payload = JsonSerializer.Serialize(new { text = original, source = "ko", target = conversation.TargetLanguage, back_translate = false });
+                using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+                using var response = await Http.PostAsync("http://192.168.0.102:8000/translate", content);
+                response.EnsureSuccessStatusCode();
+                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                translated = FindTranslation(document.RootElement);
+                if (string.IsNullOrWhiteSpace(translated))
+                {
+                    ActivityText.Text = "번역 결과가 없어 전송하지 않았습니다. 원문은 입력창에 남아 있습니다.";
+                    return;
+                }
+            }
+
+            var outgoing = SendModeBox.SelectedIndex switch
+            {
+                0 => translated,
+                1 => original + Environment.NewLine + translated,
+                _ => original
+            };
+
+            input.SetFocus();
+            valuePattern.SetValue(outgoing);
+            await Task.Delay(250);
+            keybd_event(0x0D, 0, 0, UIntPtr.Zero);
+            await Task.Delay(100);
+            keybd_event(0x0D, 0, 0x0002, UIntPtr.Zero);
+            ActivityText.Text = "번역문을 카카오톡에 전송했습니다.";
+        }
+        catch (Exception ex)
+        {
+            ActivityText.Text = "번역·전송 실패: " + ex.Message;
+        }
+    }
+
     private void LoadSettings()
     {
         try
@@ -326,6 +418,9 @@ public partial class MainWindow : Window
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 
     private struct NativeRect { public int Left, Top, Right, Bottom; }
 }
