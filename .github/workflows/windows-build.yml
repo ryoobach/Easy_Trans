@@ -20,14 +20,14 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 9.0.x
       - name: Publish single-file Windows app
         shell: pwsh
         run: |
           $version = "${{ steps.version.outputs.version }}"
           $xamlPath = "src/EasyTrans/MainWindow.xaml"
           $xaml = Get-Content $xamlPath -Raw
-          $xaml = $xaml -replace 'v0\.03', "v$version"
+          $xaml = $xaml -replace 'v0\\.03', "v$version"
           Set-Content -Path $xamlPath -Value $xaml -Encoding UTF8
           dotnet publish src/EasyTrans/EasyTrans.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -p:FileVersion="$version.0" -o publish
       - name: Package one-extract artifact
