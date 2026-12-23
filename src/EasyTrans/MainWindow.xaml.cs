@@ -273,7 +273,7 @@ public partial class MainWindow : Window
                     var translated = await TranslateIncomingAsync(normalized);
                     if (!string.IsNullOrWhiteSpace(translated))
                     {
-                        LatestTranslationText.Text = $"Facebook Messenger\\n{normalized}\\n↓\\n{translated}";
+                        LatestTranslationText.Text = $"Facebook Messenger\n{normalized}\n↓\n{translated}";
                         OcrStatusText.Text = "Facebook 새 메시지 번역 완료";
                     }
                 }
