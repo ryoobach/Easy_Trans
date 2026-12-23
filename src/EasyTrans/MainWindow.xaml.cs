@@ -215,7 +215,7 @@ public partial class MainWindow : Window
         var windows = Process.GetProcessesByName("chrome")
             .Where(p => !p.HasExited && p.MainWindowHandle != IntPtr.Zero)
             .Select(p => new { Title = SafeTitle(p), Handle = p.MainWindowHandle })
-            .Where(w => !string.IsNullOrWhiteSpace(w.Title))
+            .Where(w => IsFacebookMessengerTitle(w.Title))
             .GroupBy(w => w.Title, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
 
         foreach (var window in windows)
@@ -242,7 +242,7 @@ public partial class MainWindow : Window
             var windows = Process.GetProcessesByName("chrome")
                 .Where(p => !p.HasExited && p.MainWindowHandle != IntPtr.Zero)
                 .Select(p => new { Title = SafeTitle(p), Handle = p.MainWindowHandle })
-                .Where(w => !string.IsNullOrWhiteSpace(w.Title))
+                .Where(w => IsFacebookMessengerTitle(w.Title))
                 .GroupBy(w => w.Title, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
 
             foreach (var window in windows)
@@ -464,7 +464,7 @@ public partial class MainWindow : Window
                     Dispatcher.BeginInvoke(new Action(async () => await AutoTranslateAndSendAsync(foreground)));
                     return (IntPtr)1;
                 }
-                if (_facebookScanning && IsChromeWindow(foreground))
+                if (_facebookScanning && IsFacebookMessengerWindow(foreground))
                 {
                     Dispatcher.BeginInvoke(new Action(async () => await AutoTranslateAndSendFacebookAsync(foreground)));
                     return (IntPtr)1;
@@ -488,6 +488,25 @@ public partial class MainWindow : Window
         if (hwnd == IntPtr.Zero) return false;
         GetWindowThreadProcessId(hwnd, out var processId);
         try { return Process.GetProcessById((int)processId).ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
+
+    private static bool IsFacebookMessengerTitle(string title)
+    {
+        return !string.IsNullOrWhiteSpace(title) &&
+            (title.Contains("Facebook", StringComparison.OrdinalIgnoreCase) ||
+             title.Contains("Messenger", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsFacebookMessengerWindow(IntPtr hwnd)
+    {
+        if (!IsChromeWindow(hwnd)) return false;
+        GetWindowThreadProcessId(hwnd, out var processId);
+        try
+        {
+            using var process = Process.GetProcessById((int)processId);
+            return IsFacebookMessengerTitle(SafeTitle(process));
+        }
         catch { return false; }
     }
 
