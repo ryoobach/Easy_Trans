@@ -58,7 +58,7 @@ public partial class MainWindow : Window
             _ocrEngine = OcrEngine.TryCreateFromUserProfileLanguages();
             OcrStatusText.Text = _ocrEngine == null
                 ? "Windows OCR 언어가 설치되지 않았습니다. 한국어 OCR 언어 팩을 확인해 주세요."
-                : "카카오톡 새 메시지 OCR 대기 중";
+                : (_facebookScanning ? "Facebook Messenger 새 메시지 OCR 대기 중" : _scanning ? "카카오톡 새 메시지 OCR 대기 중" : "메신저 감지 대기 중");
         };
         Closed += (_, _) => { _scanTimer.Stop(); _languageRefreshTimer.Stop(); RemoveKeyboardHook(); SaveSettings(); };
     }
@@ -159,8 +159,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            _scanTimer.Stop();
-            RemoveKeyboardHook();
+            if (!_facebookScanning) { _scanTimer.Stop(); RemoveKeyboardHook(); }
             KakaoConnectButton.Content = "카카오톡 자동번역 시작";
             ActivityText.Text = "대화창 감지를 중지했습니다.";
         }
@@ -197,6 +196,7 @@ public partial class MainWindow : Window
         if (_facebookScanning)
         {
             FacebookConnectButton.Content = "Facebook 감지 중지";
+            InstallKeyboardHook();
             ScanFacebookMessenger();
             _scanTimer.Start();
             ActivityText.Text = "Chrome에서 Facebook Messenger 대화창을 열어 두세요. 새 외국어 메시지를 감지합니다.";
@@ -204,7 +204,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            if (!_scanning) _scanTimer.Stop();
+            if (!_scanning) { _scanTimer.Stop(); RemoveKeyboardHook(); }
             FacebookConnectButton.Content = "Facebook Messenger";
             ActivityText.Text = "Facebook Messenger 감지를 중지했습니다.";
         }
@@ -257,7 +257,7 @@ public partial class MainWindow : Window
                     seen = new HashSet<string>(StringComparer.Ordinal);
                     _seenLines[key] = seen;
                     foreach (var line in lines) seen.Add(NormalizeLine(line));
-                    OcrStatusText.Text = "Facebook Messenger: 새 메시지 감지 대기 중";
+                    OcrStatusText.Text = "Facebook Messenger 새 메시지 OCR 대기 중";
                     continue;
                 }
 
@@ -304,7 +304,7 @@ public partial class MainWindow : Window
                     seen = new HashSet<string>(StringComparer.Ordinal);
                     _seenLines[conversation.Key] = seen;
                     foreach (var line in lines) seen.Add(NormalizeLine(line));
-                    OcrStatusText.Text = $"{conversation.Title}: 새 메시지 감지 대기 중";
+                    OcrStatusText.Text = "카카오톡 새 메시지 OCR 대기 중";
                     continue;
                 }
 
