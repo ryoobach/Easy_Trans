@@ -22,7 +22,9 @@ public partial class MainWindow : Window
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer _scanTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer _languageRefreshTimer = new() { Interval = TimeSpan.FromMinutes(5) };
+    private readonly string _appDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Easy_Trans");
     private readonly string _settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Easy_Trans", "conversations.json");
+    private string LogFilePath => Path.Combine(_appDataFolder, "Logs", $"Easy_Trans_{DateTime.Now:yyyyMMdd}.log");
     private readonly ObservableCollection<ConversationSetting> _conversations = new();
     private readonly Dictionary<string, ConversationSetting> _saved = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HashSet<string>> _seenLines = new(StringComparer.OrdinalIgnoreCase);
@@ -47,6 +49,7 @@ public partial class MainWindow : Window
         };
         Loaded += async (_, _) =>
         {
+            LogEvent("INFO", "Easy Trans started");
             await CheckTranslationServerAsync();
             await RefreshLanguagesAsync();
             _languageRefreshTimer.Tick += async (_, _) => await RefreshLanguagesAsync();
@@ -66,7 +69,7 @@ public partial class MainWindow : Window
             using var response = await Http.GetAsync("http://192.168.0.102:8000/health");
             ServerStatusText.Text = response.IsSuccessStatusCode ? "번역 서버 연결됨" : "번역 서버 응답 오류";
         }
-        catch { ServerStatusText.Text = "번역 서버 연결 안 됨"; }
+        catch (Exception ex) { ServerStatusText.Text = "번역 서버 연결 안 됨"; LogEvent("ERROR", "Translation server health check failed: " + ex.Message); }
     }
 
     private async Task RefreshLanguagesAsync()
@@ -220,6 +223,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             OcrStatusText.Text = "메시지 감지 오류: " + ex.Message;
+            LogEvent("ERROR", "KakaoTalk OCR error: " + ex);
         }
         finally { _ocrBusy = false; }
     }
@@ -460,6 +464,7 @@ public partial class MainWindow : Window
         {
             _sendingSyntheticEnter = false;
             ActivityText.Text = "자동 번역·전송 오류: " + ex.Message;
+            LogEvent("ERROR", "Automatic translate/send failed: " + ex);
         }
         finally
         {
@@ -556,7 +561,53 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             ActivityText.Text = "번역·전송 실패: " + ex.Message;
+            LogEvent("ERROR", "Manual translate/send failed: " + ex);
         }
+    }
+
+    private void LogEvent(string level, string message)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LogFilePath)!);
+            var safeMessage = message.Replace("\r", " ").Replace("\n", " ");
+            var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{level}] {safeMessage}";
+            File.AppendAllText(LogFilePath, line + Environment.NewLine, Encoding.UTF8);
+        }
+        catch { }
+    }
+
+    private async void SendLogs_Click(object sender, RoutedEventArgs e)
+    {
+        SendLogsButton.IsEnabled = false;
+        LogEvent("INFO", "User requested log upload");
+        try
+        {
+            var folder = Path.GetDirectoryName(LogFilePath)!;
+            var files = Directory.Exists(folder) ? Directory.GetFiles(folder, "Easy_Trans_*.log").OrderBy(p => p).ToArray() : Array.Empty<string>();
+            if (files.Length == 0) { LogSendStatusText.Text = "전송할 로그가 없습니다."; return; }
+            var version = typeof(MainWindow).Assembly.GetName().Version?.ToString() ?? "unknown";
+            var sent = 0;
+            foreach (var file in files)
+            foreach (var line in await File.ReadAllLinesAsync(file, Encoding.UTF8))
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                var level = line.Contains("[ERROR]") ? "ERROR" : line.Contains("[WARN]") ? "WARN" : "INFO";
+                var payload = JsonSerializer.Serialize(new { app = "Easy Trans", version, level, message = line });
+                using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+                using var response = await Http.PostAsync("http://192.168.0.102:8787/api/v1/logs", content);
+                response.EnsureSuccessStatusCode();
+                sent++;
+            }
+            LogSendStatusText.Text = $"로그 {sent}건 전송 완료";
+            LogEvent("INFO", $"Log upload completed: {sent} entries");
+        }
+        catch (Exception ex)
+        {
+            LogSendStatusText.Text = "로그 전송 실패 - 로그는 PC에 보관됩니다.";
+            LogEvent("ERROR", "Log upload failed: " + ex);
+        }
+        finally { SendLogsButton.IsEnabled = true; }
     }
 
     private void LoadSettings()
