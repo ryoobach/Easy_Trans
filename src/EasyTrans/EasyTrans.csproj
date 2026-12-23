@@ -1,10 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF>
-    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>Easy_Trans</AssemblyName><RootNamespace>EasyTrans</RootNamespace>
-    <Version>0.01</Version><FileVersion>0.01.0.0</FileVersion>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.26100.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Easy_Trans</AssemblyName>
+    <RootNamespace>EasyTrans</RootNamespace>
+    <Version>0.01</Version>
+    <FileVersion>0.01.0.0</FileVersion>
+    <UseSystemDrawing>true</UseSystemDrawing>
   </PropertyGroup>
-  <PropertyGroup><UseSystemDrawing>true</UseSystemDrawing></PropertyGroup>
-  <ItemGroup><PackageReference Include="Microsoft.Windows.SDK.Contracts" Version="10.0.26100.3916" /></ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.SDK.Contracts" Version="10.0.26100.3916" />
+  </ItemGroup>
 </Project>
