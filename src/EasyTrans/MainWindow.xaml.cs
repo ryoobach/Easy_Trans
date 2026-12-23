@@ -1,23 +1,33 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using Windows.Graphics.Imaging;
+using Windows.Media.Ocr;
+using Windows.Storage.Streams;
 
 namespace EasyTrans;
 
 public partial class MainWindow : Window
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(3) };
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer _scanTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer _languageRefreshTimer = new() { Interval = TimeSpan.FromMinutes(5) };
     private readonly string _settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Easy_Trans", "conversations.json");
     private readonly ObservableCollection<ConversationSetting> _conversations = new();
     private readonly Dictionary<string, ConversationSetting> _saved = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HashSet<string>> _seenLines = new(StringComparer.OrdinalIgnoreCase);
+    private OcrEngine? _ocrEngine;
     private bool _scanning;
+    private bool _ocrBusy;
 
     public MainWindow()
     {
@@ -25,15 +35,23 @@ public partial class MainWindow : Window
         ConversationGrid.ItemsSource = _conversations;
         ConversationGrid.Columns[2].SetValue(DataGridComboBoxColumn.ItemsSourceProperty, Languages.All);
         LoadSettings();
-        _scanTimer.Tick += (_, _) => ScanKakaoTalk();
+        _scanTimer.Tick += async (_, _) =>
+        {
+            ScanKakaoTalk();
+            await PollKakaoTalkMessagesAsync();
+        };
         Loaded += async (_, _) =>
         {
             await CheckTranslationServerAsync();
             await RefreshLanguagesAsync();
             _languageRefreshTimer.Tick += async (_, _) => await RefreshLanguagesAsync();
             _languageRefreshTimer.Start();
+            _ocrEngine = OcrEngine.TryCreateFromUserProfileLanguages();
+            OcrStatusText.Text = _ocrEngine == null
+                ? "Windows OCR 언어가 설치되지 않았습니다. 한국어 OCR 언어 팩을 확인해 주세요."
+                : "카카오톡 새 메시지 OCR 대기 중";
         };
-        Closed += (_, _) => { _languageRefreshTimer.Stop(); SaveSettings(); };
+        Closed += (_, _) => { _scanTimer.Stop(); _languageRefreshTimer.Stop(); SaveSettings(); };
     }
 
     private async Task CheckTranslationServerAsync()
@@ -46,7 +64,6 @@ public partial class MainWindow : Window
         catch { ServerStatusText.Text = "번역 서버 연결 안 됨"; }
     }
 
-
     private async Task RefreshLanguagesAsync()
     {
         try
@@ -56,7 +73,6 @@ public partial class MainWindow : Window
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             var root = document.RootElement;
             JsonElement items = root;
-
             if (root.ValueKind == JsonValueKind.Object)
             {
                 if (root.TryGetProperty("languages", out var languages)) items = languages;
@@ -71,51 +87,38 @@ public partial class MainWindow : Window
                     if (item.ValueKind == JsonValueKind.String)
                     {
                         var value = item.GetString();
-                        if (!string.IsNullOrWhiteSpace(value))
-                            refreshed.Add(new LanguageOption { Code = value, Name = value });
+                        if (!string.IsNullOrWhiteSpace(value)) refreshed.Add(new LanguageOption { Code = value, Name = value });
                     }
                     else if (item.ValueKind == JsonValueKind.Object)
                     {
                         var code = ReadJsonString(item, "code", "id", "value", "language");
                         var name = ReadJsonString(item, "name", "label", "display_name", "native_name");
-                        if (!string.IsNullOrWhiteSpace(code))
-                            refreshed.Add(new LanguageOption { Code = code, Name = string.IsNullOrWhiteSpace(name) ? code : name });
+                        if (!string.IsNullOrWhiteSpace(code)) refreshed.Add(new LanguageOption { Code = code, Name = string.IsNullOrWhiteSpace(name) ? code : name });
                     }
                 }
             }
-
             if (refreshed.Count == 0) return;
 
             var selectedCodes = _conversations.ToDictionary(c => c.Key, c => c.TargetLanguage);
             Languages.All.Clear();
-            foreach (var language in refreshed
-                .GroupBy(x => x.Code, StringComparer.OrdinalIgnoreCase)
-                .Select(g => g.First()))
+            foreach (var language in refreshed.GroupBy(x => x.Code, StringComparer.OrdinalIgnoreCase).Select(g => g.First()))
                 Languages.All.Add(language);
-
             foreach (var conversation in _conversations)
-                if (selectedCodes.TryGetValue(conversation.Key, out var code))
-                    conversation.TargetLanguage = code;
-
+                if (selectedCodes.TryGetValue(conversation.Key, out var code)) conversation.TargetLanguage = code;
             ConversationGrid.Items.Refresh();
             ServerStatusText.Text = $"번역 서버 연결됨 · 언어 {Languages.All.Count}개";
         }
-        catch
-        {
-            // Keep the last known language list when the server is temporarily unavailable.
-        }
+        catch { }
     }
 
     private static string ReadJsonString(JsonElement element, params string[] names)
     {
         foreach (var name in names)
-        {
             if (element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String)
             {
                 var text = value.GetString();
                 if (!string.IsNullOrWhiteSpace(text)) return text;
             }
-        }
         return "";
     }
 
@@ -127,7 +130,8 @@ public partial class MainWindow : Window
             KakaoConnectButton.Content = "카카오톡 감지 중지";
             ScanKakaoTalk();
             _scanTimer.Start();
-            ActivityText.Text = "카카오톡의 활성 대화창을 감지합니다. 창을 열거나 닫으면 목록이 자동 갱신됩니다.";
+            ActivityText.Text = "새 외국어 메시지를 감지해 한국어 번역을 표시합니다.";
+            _ = PollKakaoTalkMessagesAsync();
         }
         else
         {
@@ -148,7 +152,6 @@ public partial class MainWindow : Window
 
         foreach (var old in _conversations.Where(c => c.Messenger == "카카오톡" && !active.Contains(c.Title)).ToList())
             _conversations.Remove(old);
-
         foreach (var title in active)
         {
             if (_conversations.Any(c => c.Messenger == "카카오톡" && c.Title.Equals(title, StringComparison.OrdinalIgnoreCase))) continue;
@@ -162,6 +165,142 @@ public partial class MainWindow : Window
         }
         SaveSettings();
     }
+
+    private async Task PollKakaoTalkMessagesAsync()
+    {
+        if (_ocrBusy || _ocrEngine == null || !_scanning) return;
+        _ocrBusy = true;
+        try
+        {
+            foreach (var conversation in _conversations.Where(c => c.Messenger == "카카오톡").ToList())
+            {
+                var process = Process.GetProcessesByName("KakaoTalk")
+                    .FirstOrDefault(p => !p.HasExited && string.Equals(SafeTitle(p), conversation.Title, StringComparison.OrdinalIgnoreCase));
+                if (process == null || process.MainWindowHandle == IntPtr.Zero) continue;
+
+                var lines = await ReadWindowTextAsync(process.MainWindowHandle);
+                if (lines.Count == 0) continue;
+                if (!_seenLines.TryGetValue(conversation.Key, out var seen))
+                {
+                    seen = new HashSet<string>(StringComparer.Ordinal);
+                    _seenLines[conversation.Key] = seen;
+                    foreach (var line in lines) seen.Add(NormalizeLine(line));
+                    OcrStatusText.Text = $"{conversation.Title}: 새 메시지 감지 대기 중";
+                    continue;
+                }
+
+                foreach (var line in lines)
+                {
+                    var normalized = NormalizeLine(line);
+                    if (normalized.Length < 3 || !seen.Add(normalized)) continue;
+                    if (seen.Count > 600) { seen.Clear(); seen.Add(normalized); }
+                    if (ContainsKorean(normalized)) continue;
+
+                    OcrStatusText.Text = $"{conversation.Title}: 번역 중...";
+                    var translated = await TranslateIncomingAsync(normalized);
+                    if (!string.IsNullOrWhiteSpace(translated))
+                    {
+                        LatestTranslationText.Text = $"{conversation.Title}\n{normalized}\n↓\n{translated}";
+                        OcrStatusText.Text = "새 메시지 번역 완료";
+                    }
+                    else
+                    {
+                        OcrStatusText.Text = "번역 실패 - 원문은 전송하지 않았습니다.";
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            OcrStatusText.Text = "메시지 감지 오류: " + ex.Message;
+        }
+        finally { _ocrBusy = false; }
+    }
+
+    private static string SafeTitle(Process process)
+    {
+        try { return process.MainWindowTitle?.Trim() ?? ""; } catch { return ""; }
+    }
+
+    private static async Task<List<string>> ReadWindowTextAsync(IntPtr handle)
+    {
+        if (!GetWindowRect(handle, out var rect)) return new();
+        var width = rect.Right - rect.Left;
+        var height = rect.Bottom - rect.Top;
+        if (width < 100 || height < 150) return new();
+
+        using var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        using (var graphics = Graphics.FromImage(bitmap))
+            graphics.CopyFromScreen(rect.Left, rect.Top, 0, 0, bitmap.Size);
+
+        using var memory = new MemoryStream();
+        bitmap.Save(memory, ImageFormat.Png);
+        var bytes = memory.ToArray();
+
+        using var stream = new InMemoryRandomAccessStream();
+        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
+        {
+            writer.WriteBytes(bytes);
+            await writer.StoreAsync();
+            await writer.FlushAsync();
+            writer.DetachStream();
+        }
+        stream.Seek(0);
+        var decoder = await BitmapDecoder.CreateAsync(stream);
+        using var softwareBitmap = await decoder.GetSoftwareBitmapAsync();
+        var engine = OcrEngine.TryCreateFromUserProfileLanguages();
+        if (engine == null) return new();
+        var result = await engine.RecognizeAsync(softwareBitmap);
+        return result.Lines
+            .Select(line => string.Join(" ", line.Words.Select(word => word.Text)).Trim())
+            .Where(line => line.Length >= 3)
+            .ToList();
+    }
+
+    private async Task<string> TranslateIncomingAsync(string text)
+    {
+        try
+        {
+            var source = DetectLanguage(text);
+            var payload = JsonSerializer.Serialize(new { text, source, target = "ko", back_translate = false });
+            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+            using var response = await Http.PostAsync("http://192.168.0.102:8000/translate", content);
+            response.EnsureSuccessStatusCode();
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return FindTranslation(document.RootElement);
+        }
+        catch { return ""; }
+    }
+
+    private static string FindTranslation(JsonElement root)
+    {
+        if (root.ValueKind == JsonValueKind.String) return root.GetString() ?? "";
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var key in new[] { "translated_text", "translation", "translated", "text", "result" })
+                if (root.TryGetProperty(key, out var value))
+                {
+                    if (value.ValueKind == JsonValueKind.String) return value.GetString() ?? "";
+                    if (value.ValueKind == JsonValueKind.Object)
+                    {
+                        var nested = FindTranslation(value);
+                        if (!string.IsNullOrWhiteSpace(nested)) return nested;
+                    }
+                }
+        }
+        return "";
+    }
+
+    private static string DetectLanguage(string text)
+    {
+        if (text.Any(c => c >= '\u0E00' && c <= '\u0E7F')) return "th";
+        if (text.Any(c => c >= '\u0E80' && c <= '\u0EFF')) return "lo";
+        if (text.Any(c => "ăâđêôơưĂÂĐÊÔƠƯ".Contains(c)) || text.Count(c => "áàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ".Contains(c)) > 1) return "vi";
+        return "en";
+    }
+
+    private static bool ContainsKorean(string text) => text.Count(c => c >= '\uAC00' && c <= '\uD7A3') >= 2;
+    private static string NormalizeLine(string text) => string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private void LoadSettings()
     {
@@ -184,6 +323,11 @@ public partial class MainWindow : Window
         }
         catch { }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
+
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
 }
 
 public sealed class ConversationSetting
