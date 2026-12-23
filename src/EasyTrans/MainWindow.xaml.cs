@@ -212,11 +212,7 @@ public partial class MainWindow : Window
 
     private void ScanFacebookMessenger()
     {
-        var windows = Process.GetProcessesByName("chrome")
-            .Where(p => !p.HasExited && p.MainWindowHandle != IntPtr.Zero)
-            .Select(p => new { Title = SafeTitle(p), Handle = p.MainWindowHandle })
-            .Where(w => IsFacebookMessengerTitle(w.Title))
-            .GroupBy(w => w.Title, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        var windows = GetFacebookMessengerWindows();
 
         foreach (var window in windows)
         {
@@ -239,11 +235,7 @@ public partial class MainWindow : Window
         _ocrBusy = true;
         try
         {
-            var windows = Process.GetProcessesByName("chrome")
-                .Where(p => !p.HasExited && p.MainWindowHandle != IntPtr.Zero)
-                .Select(p => new { Title = SafeTitle(p), Handle = p.MainWindowHandle })
-                .Where(w => IsFacebookMessengerTitle(w.Title))
-                .GroupBy(w => w.Title, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+            var windows = GetFacebookMessengerWindows();
 
             foreach (var window in windows)
             {
@@ -498,16 +490,41 @@ public partial class MainWindow : Window
              title.Contains("Messenger", StringComparison.OrdinalIgnoreCase));
     }
 
+    private sealed class MessengerWindow
+    {
+        public string Title { get; init; } = "";
+        public IntPtr Handle { get; init; }
+    }
+
+    private static List<MessengerWindow> GetFacebookMessengerWindows()
+    {
+        var windows = new List<MessengerWindow>();
+        EnumWindows((hwnd, _) =>
+        {
+            if (!IsWindowVisible(hwnd) || !IsChromeWindow(hwnd)) return true;
+            var titleLength = GetWindowTextLength(hwnd);
+            if (titleLength <= 0) return true;
+            var titleBuffer = new StringBuilder(titleLength + 2);
+            GetWindowText(hwnd, titleBuffer, titleBuffer.Capacity);
+            var title = titleBuffer.ToString().Trim();
+            if (IsFacebookMessengerTitle(title))
+                windows.Add(new MessengerWindow { Title = title, Handle = hwnd });
+            return true;
+        }, IntPtr.Zero);
+        return windows
+            .GroupBy(w => w.Title, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+    }
+
     private static bool IsFacebookMessengerWindow(IntPtr hwnd)
     {
         if (!IsChromeWindow(hwnd)) return false;
-        GetWindowThreadProcessId(hwnd, out var processId);
-        try
-        {
-            using var process = Process.GetProcessById((int)processId);
-            return IsFacebookMessengerTitle(SafeTitle(process));
-        }
-        catch { return false; }
+        var length = GetWindowTextLength(hwnd);
+        if (length <= 0) return false;
+        var title = new StringBuilder(length + 2);
+        GetWindowText(hwnd, title, title.Capacity);
+        return IsFacebookMessengerTitle(title.ToString());
     }
 
     private async Task AutoTranslateAndSendFacebookAsync(IntPtr chromeWindow)
@@ -919,6 +936,12 @@ public partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     private static extern bool EnumChildWindows(IntPtr parent, EnumChildProc callback, IntPtr lParam);
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumChildProc callback, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int maxCount);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLength(IntPtr hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, StringBuilder className, int maxCount);
     [DllImport("user32.dll")]
