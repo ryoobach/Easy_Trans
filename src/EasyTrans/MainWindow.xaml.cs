@@ -150,7 +150,7 @@ public partial class MainWindow : Window
         _scanning = !_scanning;
         if (_scanning)
         {
-            KakaoConnectButton.Content = "자동 번역 중지";
+            KakaoConnectButton.Content = "카카오톡 자동번역 중지";
             InstallKeyboardHook();
             ScanKakaoTalk();
             _scanTimer.Start();
@@ -161,7 +161,7 @@ public partial class MainWindow : Window
         {
             _scanTimer.Stop();
             RemoveKeyboardHook();
-            KakaoConnectButton.Content = "자동 번역 시작";
+            KakaoConnectButton.Content = "카카오톡 자동번역 시작";
             ActivityText.Text = "대화창 감지를 중지했습니다.";
         }
     }
