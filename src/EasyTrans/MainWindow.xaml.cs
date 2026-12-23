@@ -88,7 +88,21 @@ public partial class MainWindow : Window
             }
 
             var refreshed = new List<LanguageOption>();
-            if (items.ValueKind == JsonValueKind.Array)
+            if (items.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var property in items.EnumerateObject())
+                {
+                    var code = property.Name;
+                    var name = code switch
+                    {
+                        "ko" => "한국어", "en" => "영어", "th" => "태국어",
+                        "vi" => "베트남어", "lo" => "라오스어", "ja" => "일본어",
+                        "zh" => "중국어(간체)", "ru" => "러시아어", _ => code
+                    };
+                    refreshed.Add(new LanguageOption { Code = code, Name = name });
+                }
+            }
+            else if (items.ValueKind == JsonValueKind.Array)
             {
                 foreach (var item in items.EnumerateArray())
                 {
@@ -306,7 +320,10 @@ public partial class MainWindow : Window
     {
         if (text.Any(c => c >= '\u0E00' && c <= '\u0E7F')) return "th";
         if (text.Any(c => c >= '\u0E80' && c <= '\u0EFF')) return "lo";
-        if (text.Any(c => "ăâđêôơưĂÂĐÊÔƠƯ".Contains(c)) || text.Count(c => "áàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ".Contains(c)) > 1) return "vi";
+        if (text.Any(c => c >= '\u0400' && c <= '\u04FF')) return "ru";
+        if (text.Any(c => c >= '\u3040' && c <= '\u30FF')) return "ja";
+        if (text.Any(c => c >= '\u4E00' && c <= '\u9FFF')) return "zh";
+        if (text.Any(c => "ăâđêôơưĂÂĐÊÔƠƯ".Contains(c)) || text.Count(c => "áàảãạấầẩẫậắằẳẵặéèẻẽẹếềểệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỹỵ".Contains(c)) > 1) return "vi";
         return "en";
     }
 
@@ -727,9 +744,13 @@ public static class Languages
 {
     public static ObservableCollection<LanguageOption> All { get; } = new()
     {
+        new() { Code = "ko", Name = "한국어" },
         new() { Code = "en", Name = "영어" },
         new() { Code = "lo", Name = "라오스어" },
         new() { Code = "th", Name = "태국어" },
-        new() { Code = "vi", Name = "베트남어" }
+        new() { Code = "vi", Name = "베트남어" },
+        new() { Code = "ja", Name = "일본어" },
+        new() { Code = "zh", Name = "중국어(간체)" },
+        new() { Code = "ru", Name = "러시아어" }
     };
 }
