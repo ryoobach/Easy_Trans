@@ -104,8 +104,14 @@
         throw new Error("번역 중 입력 내용이 바뀌어 안전을 위해 전송을 취소했습니다.");
       }
 
-      replaceText(editor, result.translated);
-      await new Promise(resolve => setTimeout(resolve, 180));
+      // Send both: translated text first, followed by the Korean original.
+      const outgoing = result.translated + "\n\n" + original;
+      replaceText(editor, outgoing);
+      await new Promise(resolve => setTimeout(resolve, 250));
+
+      if (readText(editor) !== outgoing) {
+        throw new Error("번역문과 원문을 입력창에 넣지 못해 전송을 취소했습니다.");
+      }
 
       const button = sendButton?.isConnected ? sendButton : findSendButton();
       if (button) {
@@ -113,11 +119,11 @@
         button.click();
         setTimeout(() => { allowNextSend = false; }, 1200);
         await new Promise(resolve => setTimeout(resolve, 500));
-        notice(readText(editor) === result.translated
-          ? "번역문을 입력했습니다. 전송 여부를 확인해 주세요."
-          : "번역문 전송 동작을 실행했습니다.");
+        notice(readText(editor) === outgoing
+          ? "번역문과 원문을 입력했습니다. 전송 여부를 확인해 주세요."
+          : "번역문과 원문 전송 동작을 실행했습니다.");
       } else {
-        notice("번역문을 입력했습니다. 메신저의 전송 버튼을 눌러 주세요.");
+        notice("번역문과 원문을 입력했습니다. 메신저의 전송 버튼을 눌러 주세요.");
       }
     } catch (error) {
       notice(error?.message || "번역에 실패했습니다. 원문은 전송하지 않았습니다.", true);
