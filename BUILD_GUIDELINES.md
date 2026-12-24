@@ -6,9 +6,10 @@
 - Keep this project separate from AutoChat, SeeingQ, Easy PXE, and XMEye.
 
 ## Versioning
-- Start at version 0.01.
-- Increase the build version by 0.01 for every build attempt, whether it succeeds or fails.
-- Keep the displayed app version and packaged artifact version aligned.
+- The next build attempt is version 0.44; the following attempt is 0.45, then 0.46, and so on.
+- Increase the version by 0.01 for every new GitHub Actions build run, whether it succeeds or fails.
+- Use the workflow run number as the monotonically increasing build-attempt counter; never reset to 0.01.
+- Keep VERSION.txt as the last assigned baseline and keep the app display, executable metadata, ZIP/artifact name, and packaged executable version aligned.
 
 ## Build and delivery
 - Build on GitHub Actions; do not require the user to maintain local source code.
