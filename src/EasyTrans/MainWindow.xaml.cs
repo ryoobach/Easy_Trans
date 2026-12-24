@@ -676,22 +676,26 @@ public partial class MainWindow : Window
             }
 
             ActivityText.Text = $"{conversation.Title}: 자동 번역 중...";
-            var payload = JsonSerializer.Serialize(new
+            var translated = original;
+            if (SendModeBox.SelectedIndex != 2)
             {
-                text = original,
-                source = "ko",
-                target = conversation.TargetLanguage,
-                back_translate = false
-            });
-            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-            using var response = await Http.PostAsync("http://192.168.0.102:8000/translate", content);
-            response.EnsureSuccessStatusCode();
-            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            var translated = FindTranslation(document.RootElement);
-            if (string.IsNullOrWhiteSpace(translated))
-            {
-                ActivityText.Text = "번역 결과가 없어 전송하지 않았습니다. 원문은 입력창에 남아 있습니다.";
-                return;
+                var payload = JsonSerializer.Serialize(new
+                {
+                    text = original,
+                    source = "ko",
+                    target = conversation.TargetLanguage,
+                    back_translate = false
+                });
+                using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+                using var response = await Http.PostAsync("http://192.168.0.102:8000/translate", content);
+                response.EnsureSuccessStatusCode();
+                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                translated = FindTranslation(document.RootElement);
+                if (string.IsNullOrWhiteSpace(translated))
+                {
+                    ActivityText.Text = "번역 결과가 없어 전송하지 않았습니다. 원문은 입력창에 남아 있습니다.";
+                    return;
+                }
             }
 
             var outgoing = SendModeBox.SelectedIndex switch
