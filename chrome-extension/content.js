@@ -6,6 +6,7 @@
   let allowNextSend = false;
   let lastNotice = "";
 
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const visible = element => {
     if (!element) return false;
     const rect = element.getBoundingClientRect();
@@ -26,11 +27,8 @@
   function findSendButton() {
     const buttons = [...document.querySelectorAll('button,[role="button"]')].filter(visible);
     return buttons.find(button => {
-      const label = [
-        button.getAttribute("aria-label"),
-        button.getAttribute("title"),
-        button.innerText
-      ].filter(Boolean).join(" ").toLowerCase();
+      const label = [button.getAttribute("aria-label"), button.getAttribute("title"), button.innerText]
+        .filter(Boolean).join(" ").toLowerCase();
       return /^(send|보내기|전송)$/.test(label.trim()) ||
         /send message|메시지 보내기|메시지 전송/.test(label);
     }) || null;
@@ -43,24 +41,24 @@
   function replaceText(editor, value) {
     editor.focus();
     if (editor instanceof HTMLTextAreaElement || editor instanceof HTMLInputElement) {
-      const setter = Object.getOwnPropertyDescriptor(
-        Object.getPrototypeOf(editor), "value"
-      )?.set;
+      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(editor), "value")?.set;
       if (setter) setter.call(editor, value);
       else editor.value = value;
-      editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: value }));
+      editor.dispatchEvent(new InputEvent("input", {
+        bubbles: true, inputType: value ? "insertText" : "deleteContentBackward", data: value || null
+      }));
       editor.dispatchEvent(new Event("change", { bubbles: true }));
       return;
     }
-
     const selection = window.getSelection();
     const range = document.createRange();
     range.selectNodeContents(editor);
     selection.removeAllRanges();
     selection.addRange(range);
-    document.execCommand("insertText", false, value);
+    if (value) document.execCommand("insertText", false, value);
+    else document.execCommand("delete");
     editor.dispatchEvent(new InputEvent("input", {
-      bubbles: true, inputType: "insertText", data: value
+      bubbles: true, inputType: value ? "insertText" : "deleteContentBackward", data: value || null
     }));
   }
 
@@ -74,8 +72,7 @@
       Object.assign(node.style, {
         position: "fixed", right: "18px", bottom: "18px", zIndex: "2147483647",
         padding: "9px 13px", borderRadius: "8px", color: "#fff",
-        font: "13px sans-serif", boxShadow: "0 2px 12px #0005",
-        maxWidth: "320px"
+        font: "13px sans-serif", boxShadow: "0 2px 12px #0005", maxWidth: "320px"
       });
       document.documentElement.appendChild(node);
     }
@@ -90,43 +87,61 @@
     const original = readText(editor);
     if (!original) return;
     busy = true;
-    notice("번역 중입니다. 잠시만 기다려 주세요.");
+    notice("메시지를 처리하고 있습니다.");
     try {
-      const result = await chrome.runtime.sendMessage({
-        type: "EASY_TRANS_TRANSLATE",
-        text: original
-      });
-      if (!result?.ok || !result.translated) {
-        throw new Error(result?.error || "번역 결과를 받지 못했습니다.");
+      const settings = await chrome.storage.local.get(["sendMode"]);
+      const mode = ["translated", "both", "original"].includes(settings.sendMode)
+        ? settings.sendMode : "original";
+      let outgoing = original;
+
+      if (mode !== "original") {
+        const result = await chrome.runtime.sendMessage({
+          type: "EASY_TRANS_TRANSLATE", text: original
+        });
+        if (!result?.ok || !result.translated) {
+          throw new Error(result?.error || "번역 결과를 받지 못했습니다. 원문 전송을 취소했습니다.");
+        }
+        outgoing = mode === "both" ? result.translated + "\n\n" + original : result.translated;
       }
+
       if (!editor.isConnected) throw new Error("입력창이 닫혀 전송을 취소했습니다.");
       if (readText(editor) !== original) {
-        throw new Error("번역 중 입력 내용이 바뀌어 안전을 위해 전송을 취소했습니다.");
+        throw new Error("처리 중 입력 내용이 바뀌어 전송을 취소했습니다.");
       }
 
-      // Send both: translated text first, followed by the Korean original.
-      const outgoing = result.translated + "\n\n" + original;
       replaceText(editor, outgoing);
-      await new Promise(resolve => setTimeout(resolve, 250));
-
+      await delay(250);
       if (readText(editor) !== outgoing) {
-        throw new Error("번역문과 원문을 입력창에 넣지 못해 전송을 취소했습니다.");
+        throw new Error("메시지를 입력창에 적용하지 못해 전송을 취소했습니다.");
       }
 
       const button = sendButton?.isConnected ? sendButton : findSendButton();
-      if (button) {
-        allowNextSend = true;
-        button.click();
-        setTimeout(() => { allowNextSend = false; }, 1200);
-        await new Promise(resolve => setTimeout(resolve, 500));
-        notice(readText(editor) === outgoing
-          ? "번역문과 원문을 입력했습니다. 전송 여부를 확인해 주세요."
-          : "번역문과 원문 전송 동작을 실행했습니다.");
-      } else {
-        notice("번역문과 원문을 입력했습니다. 메신저의 전송 버튼을 눌러 주세요.");
+      if (!button) {
+        notice("메시지를 입력했습니다. 메신저의 전송 버튼을 눌러 주세요.", true);
+        return;
       }
+
+      allowNextSend = true;
+      button.click();
+      setTimeout(() => { allowNextSend = false; }, 1200);
+
+      // Messenger normally clears the composer itself. If it leaves the just-sent
+      // text behind, clear the stale editor after the click has had time to run.
+      await delay(850);
+      if (editor.isConnected && readText(editor) === outgoing) {
+        replaceText(editor, "");
+        await delay(120);
+        if (readText(editor)) {
+          editor.textContent = "";
+          editor.dispatchEvent(new InputEvent("input", {
+            bubbles: true, inputType: "deleteContentBackward", data: null
+          }));
+        }
+      }
+      notice(mode === "original" ? "원문 전송 동작을 실행했습니다." :
+        mode === "both" ? "번역문과 원문 전송 동작을 실행했습니다." : "번역문 전송 동작을 실행했습니다.");
     } catch (error) {
-      notice(error?.message || "번역에 실패했습니다. 원문은 전송하지 않았습니다.", true);
+      notice(error?.message || "처리에 실패했습니다. 원문은 전송하지 않았습니다.", true);
     } finally {
       busy = false;
     }
@@ -145,11 +160,8 @@
   document.addEventListener("click", event => {
     const button = event.target?.closest?.('button,[role="button"]');
     if (!button || allowNextSend) return;
-    const label = [
-      button.getAttribute("aria-label"),
-      button.getAttribute("title"),
-      button.innerText
-    ].filter(Boolean).join(" ").toLowerCase();
+    const label = [button.getAttribute("aria-label"), button.getAttribute("title"), button.innerText]
+      .filter(Boolean).join(" ").toLowerCase();
     if (!(/^(send|보내기|전송)$/.test(label.trim()) ||
           /send message|메시지 보내기|메시지 전송/.test(label))) return;
     const editor = findComposer();
