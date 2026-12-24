@@ -15,8 +15,7 @@ jobs:
         shell: pwsh
         run: |
           $run = [int]${{ github.run_number }}
-          $minor = $run
-          $version = "0.$('{0:D2}' -f $minor)"
+          $version = "0.$('{0:D2}' -f $run)"
           "version=$version" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-dotnet@v4
         with:
