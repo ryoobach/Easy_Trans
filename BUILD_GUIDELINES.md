@@ -6,8 +6,8 @@
 - Keep this project separate from AutoChat, SeeingQ, Easy PXE, and XMEye.
 
 ## Versioning
-- Latest completed build attempt: 0.62 (GitHub Actions run 62, success).
-- The next build attempt is version 0.63 (GitHub Actions run 63).
+- Latest completed build attempt: 0.63 (GitHub Actions run 63, success).
+- The next build attempt is version 0.64 (GitHub Actions run 64).
 - Increase the version by 0.01 for every new GitHub Actions build run, whether it succeeds or fails.
 - The workflow run number is the monotonically increasing build-attempt counter; never reset it.
 - Keep VERSION.txt as the last completed build baseline and keep app display, executable metadata, ZIP/artifact name, and packaged executable version aligned.

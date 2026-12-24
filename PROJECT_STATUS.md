@@ -3,8 +3,8 @@
 - Repository: `ryoobach/Easy_Trans`
 - Default branch: `main`
 - Product: Windows x64 translation assistant with Chrome Manifest V3 bridge for Facebook Messenger.
-- Latest completed build attempt: v0.62 (Actions run 62, success).
-- Next build attempt: v0.63 (Actions run 63).
+- Latest completed build attempt: v0.63 (Actions run 63, success).
+- Next build attempt: v0.64 (Actions run 64).
 
 ## User-confirmed priorities
 - Primary practical goal: type Korean into Facebook Messenger in Chrome on the Windows PC, translate it to Lao, and send automatically when translation mode is selected.
@@ -13,15 +13,15 @@
 - The user may sign in from a Galaxy Tab, but this Windows/Chrome extension package does not claim Android Chrome extension support.
 - Build and deliver through GitHub Actions. Do not ask the user to edit source locally.
 
-## v0.62 changes
+## v0.63 changes
 - Added a persisted send-mode selector to the Chrome extension popup.
 - Original-only mode bypasses the translation API and sends the entered text unchanged.
 - Prevented the Windows global keyboard hook from intercepting Messenger Enter; the Chrome extension owns Messenger sending to avoid competing handlers.
 - Added post-click clearing for stale composer text.
 
-## v0.62 build result
+## v0.63 build result
 - GitHub Actions run 62 succeeded.
-- Artifact: `Easy_Trans_0.62_win-x64`.
+- Artifact: `Easy_Trans_0.63_win-x64`.
 - ZIP contains the EXE and `ChromeExtension/` at the root; no nested archive.
 - Live Messenger verification is still required for original-only, translated-only, combined mode, and consecutive messages.
 
