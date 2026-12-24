@@ -3,35 +3,34 @@
 - Repository: `ryoobach/Easy_Trans`
 - Default branch: `main`
 - Product: Windows x64 translation assistant with Chrome Manifest V3 bridge for Facebook Messenger.
-- Latest completed build attempt: v0.53 (Actions run 53, success).
-- Current source changes target v0.54 (Actions run 54); this build attempt includes Messenger send-mode and duplicate-hook fixes.
+- Latest completed build attempt: v0.62 (Actions run 62, success).
+- Next build attempt: v0.63 (Actions run 63).
 
 ## User-confirmed priorities
-- Primary practical goal: type Korean into Facebook Messenger in Chrome on the Windows PC, translate it to Lao, insert the Lao text, and send it automatically.
-- Outgoing Messenger send mode is selectable: translated only, translated + original, or original only.
-- Lao is the default outgoing language; English, Thai, and Vietnamese remain available.
-- The user may also sign in from a Galaxy Tab, but this Windows/Chrome extension package is a PC workflow; do not imply Android Chrome extension support.
+- Primary practical goal: type Korean into Facebook Messenger in Chrome on the Windows PC, translate it to Lao, and send automatically when translation mode is selected.
+- The Chrome extension offers three send modes: translated only, translated + Korean original, and Korean original only.
+- Lao is the default target; English, Thai, and Vietnamese remain selectable.
+- The user may sign in from a Galaxy Tab, but this Windows/Chrome extension package does not claim Android Chrome extension support.
 - Build and deliver through GitHub Actions. Do not ask the user to edit source locally.
 
-## v0.53 implementation
-- Chrome extension intercepts Enter and Messenger send-button actions.
-- After translation succeeds and the composer is confirmed unchanged, it inserts: translated text, blank line, original Korean text.
-- It verifies the combined text is present in the composer before invoking Messenger send.
-- Translation failure or composer changes still cancel sending; Korean source is never sent alone as a fallback.
+## v0.62 changes
+- Added a persisted send-mode selector to the Chrome extension popup.
+- Original-only mode bypasses the translation API and sends the entered text unchanged.
+- Prevented the Windows global keyboard hook from intercepting Messenger Enter; the Chrome extension owns Messenger sending to avoid competing handlers.
+- Added post-click clearing for stale composer text.
 
-## v0.54 implementation
-- Added a Messenger extension send-mode selector and persisted setting.
-- Original-only mode bypasses translation and sends the entered Korean unchanged.
-- Prevented the Windows global keyboard hook from racing the Chrome extension on Messenger Enter.
-- Added post-click stale-composer clearing.
+## v0.62 build result
+- GitHub Actions run 62 succeeded.
+- Artifact: `Easy_Trans_0.62_win-x64`.
+- ZIP contains the EXE and `ChromeExtension/` at the root; no nested archive.
+- Live Messenger verification is still required for original-only, translated-only, combined mode, and consecutive messages.
 
 ## Remaining verification
-- Inspect the v0.54 GitHub Actions result and artifact.
-- Live-test the combined translated + original message in Facebook Messenger on the user's Windows PC. The model cannot claim end-to-end delivery until the live conversation confirms it.
-- Per-conversation language settings are not yet wired into the Chrome extension; it currently uses one extension-wide target language.
-- Incoming translation and OCR stability remain incomplete.
-- LINE adapter remains unimplemented.
+- Confirm the extension is reloaded in Chrome after extracting the package.
+- Test original-only mode, then send a second message immediately.
+- Test translated-only and translated + original modes.
+- Verify the composer clears after each successful send.
+- Incoming translation/OCR stability and LINE adapter remain incomplete.
 
-## Relevant baseline
-- v0.52 source commit: `d98cfa42b7875e6b079fe2d36c1b29da6d310117`.
-- CI workflow: `.github/workflows/windows-build.yml` (push to main triggers Windows build; workflow run number maps to 0.xx version).
+## Known integration detail
+- Messenger send mode is selected in the Chrome extension popup (click the Easy_Trans toolbar icon). The Windows app's own send-mode dropdown does not automatically synchronize with Chrome extension storage.
