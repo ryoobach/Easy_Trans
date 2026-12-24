@@ -7,8 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Easy_Trans</AssemblyName>
     <RootNamespace>EasyTrans</RootNamespace>
-    <Version>0.01</Version>
-    <FileVersion>0.01.0.0</FileVersion>
+    <Version>0.44</Version>
+    <FileVersion>0.44.0.0</FileVersion>
     <UseSystemDrawing>true</UseSystemDrawing>
   </PropertyGroup>
   <ItemGroup>
