@@ -91,7 +91,7 @@
     try {
       const settings = await chrome.storage.local.get(["sendMode"]);
       const mode = ["translated", "both", "original"].includes(settings.sendMode)
-        ? settings.sendMode : "original";
+        ? settings.sendMode : "translated";
       let outgoing = original;
 
       if (mode !== "original") {

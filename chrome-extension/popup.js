@@ -4,7 +4,7 @@ const status = document.getElementById("status");
 
 chrome.storage.local.get(["defaultTarget", "sendMode"]).then(value => {
   target.value = value.defaultTarget || "lo";
-  sendMode.value = value.sendMode || "original";
+  sendMode.value = value.sendMode || "translated";
   status.textContent = "현재 설정을 불러왔습니다.";
 });
 

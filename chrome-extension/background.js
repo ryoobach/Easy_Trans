@@ -2,12 +2,17 @@ const API = "http://192.168.0.102:8000";
 const TARGETS = new Set(["lo", "en", "th", "vi"]);
 
 chrome.runtime.onInstalled.addListener(async () => {
-  const current = await chrome.storage.local.get(["defaultTarget", "settingsSchemaVersion"]);
-  if ((current.settingsSchemaVersion || 0) < 2) {
-    await chrome.storage.local.set({ defaultTarget: "lo", settingsSchemaVersion: 2 });
-  } else if (!TARGETS.has(current.defaultTarget)) {
-    await chrome.storage.local.set({ defaultTarget: "lo" });
+  const current = await chrome.storage.local.get(["defaultTarget", "sendMode", "settingsSchemaVersion"]);
+  const updates = {};
+  if (!TARGETS.has(current.defaultTarget)) updates.defaultTarget = "lo";
+
+  // v0.64: migrate installations that inherited the old original-only default.
+  // An explicit new choice is preserved after this one-time schema migration.
+  if ((current.settingsSchemaVersion || 0) < 4) {
+    updates.sendMode = "translated";
+    updates.settingsSchemaVersion = 4;
   }
+  if (Object.keys(updates).length) await chrome.storage.local.set(updates);
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
