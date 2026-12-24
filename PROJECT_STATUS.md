@@ -3,12 +3,12 @@
 - Repository: `ryoobach/Easy_Trans`
 - Default branch: `main`
 - Product: Windows x64 translation assistant with Chrome Manifest V3 bridge for Facebook Messenger.
-- Latest completed build attempt: v0.52 (Actions run 52, success).
-- Current source changes target v0.53 (Actions run 53); the run is triggered by this commit.
+- Latest completed build attempt: v0.53 (Actions run 53, success).
+- Current source changes target v0.54 (Actions run 54); this build attempt includes Messenger send-mode and duplicate-hook fixes.
 
 ## User-confirmed priorities
 - Primary practical goal: type Korean into Facebook Messenger in Chrome on the Windows PC, translate it to Lao, insert the Lao text, and send it automatically.
-- Outgoing message must contain the Lao translation first and the original Korean below it in the same Messenger message.
+- Outgoing Messenger send mode is selectable: translated only, translated + original, or original only.
 - Lao is the default outgoing language; English, Thai, and Vietnamese remain available.
 - The user may also sign in from a Galaxy Tab, but this Windows/Chrome extension package is a PC workflow; do not imply Android Chrome extension support.
 - Build and deliver through GitHub Actions. Do not ask the user to edit source locally.
@@ -19,8 +19,14 @@
 - It verifies the combined text is present in the composer before invoking Messenger send.
 - Translation failure or composer changes still cancel sending; Korean source is never sent alone as a fallback.
 
+## v0.54 implementation
+- Added a Messenger extension send-mode selector and persisted setting.
+- Original-only mode bypasses translation and sends the entered Korean unchanged.
+- Prevented the Windows global keyboard hook from racing the Chrome extension on Messenger Enter.
+- Added post-click stale-composer clearing.
+
 ## Remaining verification
-- Inspect the v0.53 GitHub Actions result and artifact.
+- Inspect the v0.54 GitHub Actions result and artifact.
 - Live-test the combined translated + original message in Facebook Messenger on the user's Windows PC. The model cannot claim end-to-end delivery until the live conversation confirms it.
 - Per-conversation language settings are not yet wired into the Chrome extension; it currently uses one extension-wide target language.
 - Incoming translation and OCR stability remain incomplete.
