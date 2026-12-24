@@ -30,10 +30,17 @@
 - Zorin API health check succeeded from Windows.
 - Translation API test returned `즐기세요~` for `Enjoy it~`.
 
-## Open work
-- [ ] Implement Windows client shell and settings UI.
-- [ ] Implement stable KakaoTalk conversation identification.
-- [ ] Implement OCR/accessibility-based incoming message detection.
-- [ ] Implement per-conversation language profiles.
-- [ ] Implement safe outgoing message preview and send workflow.
-- [ ] Add Facebook Messenger and LINE adapters.
+## Current build target: v0.44
+- [x] Windows client shell and conversation settings UI exist.
+- [x] KakaoTalk and Facebook Messenger (Chrome) detection adapters exist.
+- [x] OCR-based incoming message polling exists.
+- [x] Per-conversation target-language settings are persisted.
+- [x] Keyboard-hook based outgoing translation and send path exists; validate against real KakaoTalk and Chrome Messenger clients.
+- [ ] Verify end-to-end automatic input and send on the user's Windows PC.
+- [ ] Stabilize incoming OCR so it distinguishes new messages from other visible text.
+- [ ] Implement LINE adapter.
+
+## v0.44 focus
+- Ensure KakaoTalk original-only mode does not call the translation service.
+- Keep translation failure fail-closed: do not send the original text accidentally.
+- Keep build version synchronized across UI, executable metadata, and artifact name.
