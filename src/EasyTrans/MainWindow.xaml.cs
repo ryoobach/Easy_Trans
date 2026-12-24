@@ -456,11 +456,8 @@ public partial class MainWindow : Window
                     Dispatcher.BeginInvoke(new Action(async () => await AutoTranslateAndSendAsync(foreground)));
                     return (IntPtr)1;
                 }
-                if (_facebookScanning && IsFacebookMessengerWindow(foreground))
-                {
-                    Dispatcher.BeginInvoke(new Action(async () => await AutoTranslateAndSendFacebookAsync(foreground)));
-                    return (IntPtr)1;
-                }
+                // Facebook Messenger in Chrome is handled by the MV3 extension.
+                // Do not let the desktop keyboard hook race the extension on the same Enter key.
                 Interlocked.Exchange(ref _autoSendBusy, 0);
             }
         }
