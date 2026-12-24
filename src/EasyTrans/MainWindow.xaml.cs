@@ -527,6 +527,24 @@ public partial class MainWindow : Window
         return IsFacebookMessengerTitle(title.ToString());
     }
 
+    private static void SendCtrlShortcut(byte key)
+    {
+        keybd_event(0x11, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        keybd_event(0x11, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+    }
+
+    private static string CopySelectedComposerText()
+    {
+        Clipboard.Clear();
+        SendCtrlShortcut(0x43); // Ctrl+C
+        Thread.Sleep(120);
+        return Clipboard.ContainsText(TextDataFormat.UnicodeText)
+            ? Clipboard.GetText(TextDataFormat.UnicodeText)
+            : "";
+    }
+
     private async Task AutoTranslateAndSendFacebookAsync(IntPtr chromeWindow)
     {
         try
@@ -543,36 +561,47 @@ public partial class MainWindow : Window
                 return;
             }
 
-            // Chrome exposes Messenger's focused composer through UI Automation on supported builds.
-            // Never allow the original Korean text to fall through if the composer cannot be verified.
+            // Chrome Messenger often exposes its contenteditable composer without ValuePattern.
+            // Accept only a focused editable/document element, then use clipboard shortcuts as fallback.
             AutomationElement? input = AutomationElement.FocusedElement;
             for (var depth = 0; input != null && depth < 10; depth++)
             {
                 try
                 {
-                    if ((input.Current.ControlType == ControlType.Edit ||
-                         input.Current.ControlType == ControlType.Document) &&
-                        input.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern) &&
-                        !((ValuePattern)pattern).Current.IsReadOnly)
+                    var type = input.Current.ControlType;
+                    if (type == ControlType.Edit || type == ControlType.Document)
                         break;
                     input = TreeWalker.ControlViewWalker.GetParent(input);
                 }
                 catch { input = null; }
             }
 
-            if (input == null || !input.TryGetCurrentPattern(ValuePattern.Pattern, out var valueObject) ||
-                ((ValuePattern)valueObject).Current.IsReadOnly)
+            if (input == null ||
+                (input.Current.ControlType != ControlType.Edit && input.Current.ControlType != ControlType.Document))
             {
-                ActivityText.Text = "Facebook 입력칸을 확인하지 못해 전송을 차단했습니다. 입력칸을 클릭한 뒤 다시 Enter를 눌러 주세요.";
-                LogEvent("WARN", "Facebook composer UI Automation ValuePattern unavailable; original send blocked.");
+                ActivityText.Text = "Facebook 입력칸을 확인하지 못했습니다. 메신저 입력칸을 클릭한 뒤 Enter를 눌러 주세요.";
+                LogEvent("WARN", "Facebook focused composer element was not found; send blocked.");
                 return;
             }
 
-            var valuePattern = (ValuePattern)valueObject;
-            var original = valuePattern.Current.Value?.Trim() ?? "";
+            input.SetFocus();
+            ValuePattern? valuePattern = null;
+            try
+            {
+                if (input.TryGetCurrentPattern(ValuePattern.Pattern, out var valueObject) &&
+                    !((ValuePattern)valueObject).Current.IsReadOnly)
+                    valuePattern = (ValuePattern)valueObject;
+            }
+            catch { }
+
+            string original = valuePattern != null
+                ? valuePattern.Current.Value?.Trim() ?? ""
+                : CopySelectedComposerText().Trim();
+
             if (string.IsNullOrWhiteSpace(original))
             {
-                ActivityText.Text = "Facebook 입력 내용이 없어 전송하지 않았습니다.";
+                ActivityText.Text = "Facebook 입력 내용을 읽지 못했습니다. 입력칸을 다시 클릭하고 메시지를 입력해 주세요.";
+                LogEvent("WARN", "Facebook composer text unavailable through ValuePattern or clipboard.");
                 return;
             }
 
@@ -613,13 +642,31 @@ public partial class MainWindow : Window
             }
 
             input.SetFocus();
-            valuePattern.SetValue(outgoing);
-            await Task.Delay(200);
-            if (!string.Equals(valuePattern.Current.Value, outgoing, StringComparison.Ordinal))
+            if (valuePattern != null)
             {
-                ActivityText.Text = "Facebook 번역문 적용을 확인하지 못해 전송을 차단했습니다.";
-                LogEvent("ERROR", "Facebook composer rejected translated text; original send blocked.");
-                return;
+                valuePattern.SetValue(outgoing);
+                await Task.Delay(180);
+                if (!string.Equals(valuePattern.Current.Value, outgoing, StringComparison.Ordinal))
+                {
+                    ActivityText.Text = "Facebook 번역문 적용을 확인하지 못해 전송을 차단했습니다.";
+                    LogEvent("ERROR", "Facebook composer ValuePattern rejected translated text.");
+                    return;
+                }
+            }
+            else
+            {
+                Clipboard.SetText(outgoing, TextDataFormat.UnicodeText);
+                SendCtrlShortcut(0x41); // Ctrl+A in the focused composer
+                SendCtrlShortcut(0x56); // Ctrl+V
+                await Task.Delay(250);
+
+                var applied = CopySelectedComposerText();
+                if (!string.Equals(applied.Trim(), outgoing.Trim(), StringComparison.Ordinal))
+                {
+                    ActivityText.Text = "Facebook 입력칸에 번역문 적용을 확인하지 못해 전송을 차단했습니다.";
+                    LogEvent("ERROR", "Facebook contenteditable composer did not accept clipboard paste.");
+                    return;
+                }
             }
 
             _sendingSyntheticEnter = true;
