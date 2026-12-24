@@ -1,9 +1,12 @@
 const API = "http://192.168.0.102:8000";
+const TARGETS = new Set(["lo", "en", "th", "vi"]);
 
 chrome.runtime.onInstalled.addListener(async () => {
-  const current = await chrome.storage.local.get(["defaultTarget"]);
-  if (!current.defaultTarget) {
-    await chrome.storage.local.set({ defaultTarget: "en" });
+  const current = await chrome.storage.local.get(["defaultTarget", "settingsSchemaVersion"]);
+  if ((current.settingsSchemaVersion || 0) < 2) {
+    await chrome.storage.local.set({ defaultTarget: "lo", settingsSchemaVersion: 2 });
+  } else if (!TARGETS.has(current.defaultTarget)) {
+    await chrome.storage.local.set({ defaultTarget: "lo" });
   }
 });
 
@@ -11,25 +14,35 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type !== "EASY_TRANS_TRANSLATE") return;
   (async () => {
     try {
+      const text = String(message.text || "").trim();
+      if (!text) throw new Error("번역할 문장이 없습니다.");
+
       const settings = await chrome.storage.local.get(["defaultTarget"]);
-      const target = settings.defaultTarget || "en";
-      const response = await fetch(API + "/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: String(message.text || ""),
-          source: "ko",
-          target,
-          back_translate: false
-        })
-      });
+      const target = TARGETS.has(settings.defaultTarget) ? settings.defaultTarget : "lo";
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      let response;
+      try {
+        response = await fetch(API + "/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, source: "ko", target, back_translate: false }),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+
       if (!response.ok) throw new Error("번역 서버 응답 오류: " + response.status);
       const data = await response.json();
       const translated = findTranslation(data);
       if (!translated) throw new Error("번역 결과가 비어 있습니다.");
       sendResponse({ ok: true, translated, target });
     } catch (error) {
-      sendResponse({ ok: false, error: error?.message || "번역 실패" });
+      const message = error?.name === "AbortError"
+        ? "번역 서버 응답 시간이 초과되었습니다."
+        : (error?.message || "번역 실패");
+      sendResponse({ ok: false, error: message });
     }
   })();
   return true;

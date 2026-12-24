@@ -13,15 +13,10 @@
 - [ ] Translation failures never trigger an unintended send.
 
 ## Initial language priority
-- English
-- Lao
-- Thai
-- Vietnamese
-
-## Initial adapter order
-1. KakaoTalk PC
-2. Facebook Messenger in Chrome
-3. LINE
+1. Lao (default outgoing language)
+2. English
+3. Thai
+4. Vietnamese
 
 ## Current test notes
 - KakaoTalk main window was detected through Windows UI Automation.
@@ -30,17 +25,19 @@
 - Zorin API health check succeeded from Windows.
 - Translation API test returned `즐기세요~` for `Enjoy it~`.
 
-## Current build target: v0.44
+## Latest completed build: v0.51
 - [x] Windows client shell and conversation settings UI exist.
 - [x] KakaoTalk and Facebook Messenger (Chrome) detection adapters exist.
 - [x] OCR-based incoming message polling exists.
-- [x] Per-conversation target-language settings are persisted.
-- [x] Keyboard-hook based outgoing translation and send path exists; validate against real KakaoTalk and Chrome Messenger clients.
+- [x] Per-conversation target-language settings are persisted in the Windows client.
+- [x] Chrome Manifest V3 bridge is packaged in the Windows artifact.
 - [ ] Verify end-to-end automatic input and send on the user's Windows PC.
 - [ ] Stabilize incoming OCR so it distinguishes new messages from other visible text.
 - [ ] Implement LINE adapter.
 
-## v0.44 focus
-- Ensure KakaoTalk original-only mode does not call the translation service.
-- Keep translation failure fail-closed: do not send the original text accidentally.
-- Keep build version synchronized across UI, executable metadata, and artifact name.
+## v0.52 focus
+- [x] Make Lao the first-run and upgrade-migrated default outgoing language in the Chrome extension.
+- [x] Add a bounded timeout to translation requests and keep failures fail-closed.
+- [x] Cancel sending if the user changes the composer text while translation is in progress.
+- [ ] Build and inspect the v0.52 artifact.
+- [ ] Verify actual Korean-to-Lao translation, insertion, and delivery in live Facebook Messenger on the user's PC.

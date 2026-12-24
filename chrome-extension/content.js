@@ -100,6 +100,10 @@
         throw new Error(result?.error || "번역 결과를 받지 못했습니다.");
       }
       if (!editor.isConnected) throw new Error("입력창이 닫혀 전송을 취소했습니다.");
+      if (readText(editor) !== original) {
+        throw new Error("번역 중 입력 내용이 바뀌어 안전을 위해 전송을 취소했습니다.");
+      }
+
       replaceText(editor, result.translated);
       await new Promise(resolve => setTimeout(resolve, 180));
 
@@ -108,9 +112,12 @@
         allowNextSend = true;
         button.click();
         setTimeout(() => { allowNextSend = false; }, 1200);
-        notice("번역문을 전송했습니다.");
+        await new Promise(resolve => setTimeout(resolve, 500));
+        notice(readText(editor) === result.translated
+          ? "번역문을 입력했습니다. 전송 여부를 확인해 주세요."
+          : "번역문 전송 동작을 실행했습니다.");
       } else {
-        notice("번역 완료. 전송 버튼을 눌러 주세요.");
+        notice("번역문을 입력했습니다. 메신저의 전송 버튼을 눌러 주세요.");
       }
     } catch (error) {
       notice(error?.message || "번역에 실패했습니다. 원문은 전송하지 않았습니다.", true);

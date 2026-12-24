@@ -6,10 +6,11 @@
 - Keep this project separate from AutoChat, SeeingQ, Easy PXE, and XMEye.
 
 ## Versioning
-- The next build attempt is version 0.44; the following attempt is 0.45, then 0.46, and so on.
+- Latest completed build attempt: 0.51 (GitHub Actions run 51).
+- The next build attempt is version 0.52 (GitHub Actions run 52).
 - Increase the version by 0.01 for every new GitHub Actions build run, whether it succeeds or fails.
-- Use the workflow run number as the monotonically increasing build-attempt counter; never reset to 0.01.
-- Keep VERSION.txt as the last assigned baseline and keep the app display, executable metadata, ZIP/artifact name, and packaged executable version aligned.
+- The workflow run number is the monotonically increasing build-attempt counter; never reset it.
+- Keep VERSION.txt as the last completed build baseline and keep app display, executable metadata, ZIP/artifact name, and packaged executable version aligned.
 
 ## Build and delivery
 - Build on GitHub Actions; do not require the user to maintain local source code.
@@ -19,15 +20,26 @@
 - Do not put a ZIP inside another ZIP.
 
 ## Runtime design
-- Windows client uses the Zorin-hosted translation API over the local network.
+- Windows client uses the Zorin-hosted translation API at `http://192.168.0.102:8000`.
 - Do not require a paid translation API, subscription, or expiring trial.
 - Keep app adapters separate from the common translation engine.
-- Store settings per messenger conversation instance.
+- Store settings per messenger conversation instance where the app integration supports it.
 - Never commit LAN secrets, tokens, passwords, or private keys.
+- Windows and Chrome on the PC are the supported desktop target. Android tablet Chrome extension support is not assumed.
 
-## Facebook Chrome extension\n- Package the Manifest V3 extension in every Windows build under `ChromeExtension`.\n- Use the Zorin translation API from the extension service worker.\n- Intercept both Enter and Messenger send-button actions; never fall back to sending Korean source text on translation failure.\n- Verify selectors and actual sending against the current Messenger web UI before claiming the integration is complete.\n\n## Quality gates
+## Facebook Messenger in Chrome
+- Package the Manifest V3 extension in every Windows build under `ChromeExtension`.
+- Use the Zorin translation API from the extension service worker.
+- The initial outgoing language must default to Lao (`lo`); English, Thai, and Vietnamese remain selectable.
+- Intercept both Enter and Messenger send-button actions.
+- Never send the Korean source text when translation fails or the input changes while translation is running.
+- Put translated text into the active Messenger composer and invoke the send action when a usable send button is found.
+- Do not claim actual Messenger delivery based on compilation alone; verify against the live Messenger UI before declaring end-to-end success.
+
+## Quality gates
 - Validate API connectivity.
 - Validate language mapping for English, Lao, Thai, and Vietnamese.
+- Validate Korean-to-Lao translation and automatic composer insertion/send.
 - Validate incoming language detection and Korean translation.
 - Validate per-conversation outgoing language selection.
 - Validate original + translation, translation-only, and original-only modes.
