@@ -16,9 +16,15 @@
       <option value="th">태국어</option>
       <option value="vi">베트남어</option>
     </select>
+    <p>전송 방식</p>
+    <select id="sendMode">
+      <option value="translated">번역문만 전송</option>
+      <option value="both">번역문 + 원문 전송</option>
+      <option value="original">원문만 전송</option>
+    </select>
     <div id="status">설정을 불러오는 중...</div>
     <button id="save">저장</button>
-    <small>한국어 입력 후 Enter 또는 전송 버튼을 누르면 선택한 언어로 번역해 전송합니다.</small>
+    <small>Messenger 입력창에서 Enter 또는 전송 버튼을 누르면 선택한 방식으로 처리합니다.</small>
   </main>
   <script src="popup.js"></script>
 </body>
