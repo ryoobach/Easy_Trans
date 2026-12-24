@@ -38,3 +38,15 @@ Independent multi-messenger translation assistant for Windows, using the transla
 - Automatic sending must remain opt-in; begin with preview/confirmation until reliable.
 
 See [BUILD_GUIDELINES.md](BUILD_GUIDELINES.md) and [feedback.md](feedback.md).
+
+
+## Facebook Messenger for Chrome (Manifest V3)
+
+Facebook Messenger is now the primary integration target. The build includes the `ChromeExtension` folder, which uses a Manifest V3 service worker and content script to intercept Messenger Enter/send actions, request translation from the Zorin API, and send the translated text. The extension currently provides a default outgoing language setting (English, Lao, Thai, Vietnamese).
+
+After extracting the build once:
+1. Open `chrome://extensions` in Chrome and enable Developer mode.
+2. Select **Load unpacked** and choose the packaged `ChromeExtension` folder.
+3. Open Facebook Messenger and choose the outgoing language from the Easy_Trans extension popup.
+
+The extension requires access to the configured Zorin translation API at `http://192.168.0.102:8000`. Messenger DOM selectors can change; verify the actual send behavior in the target account before relying on automatic sending. Translation errors are blocked rather than falling back to sending the Korean original.

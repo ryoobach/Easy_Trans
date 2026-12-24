@@ -25,7 +25,7 @@
 - Store settings per messenger conversation instance.
 - Never commit LAN secrets, tokens, passwords, or private keys.
 
-## Quality gates
+## Facebook Chrome extension\n- Package the Manifest V3 extension in every Windows build under `ChromeExtension`.\n- Use the Zorin translation API from the extension service worker.\n- Intercept both Enter and Messenger send-button actions; never fall back to sending Korean source text on translation failure.\n- Verify selectors and actual sending against the current Messenger web UI before claiming the integration is complete.\n\n## Quality gates
 - Validate API connectivity.
 - Validate language mapping for English, Lao, Thai, and Vietnamese.
 - Validate incoming language detection and Korean translation.

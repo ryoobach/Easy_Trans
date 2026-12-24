@@ -35,7 +35,8 @@ jobs:
           $version = "${{ steps.version.outputs.version }}"
           New-Item -ItemType Directory -Force -Path artifact | Out-Null
           Copy-Item publish/Easy_Trans.exe "artifact/Easy_Trans_$version.exe"
-          Set-Content -Path artifact/실행방법.txt -Encoding UTF8 -Value @("압축을 한 번 풀고 Easy_Trans.exe를 실행하세요.","번역 서버는 Zorin PC의 192.168.0.102:8000을 사용합니다.")
+          Copy-Item chrome-extension "artifact/ChromeExtension" -Recurse -Force
+          Set-Content -Path artifact/실행방법.txt -Encoding UTF8 -Value @("압축을 한 번 풀고 Easy_Trans.exe를 실행하세요.","Chrome에서 chrome://extensions 를 열고 개발자 모드를 켠 뒤 압축해제된 확장 프로그램 로드에서 ChromeExtension 폴더를 선택하세요.","번역 서버는 Zorin PC의 192.168.0.102:8000을 사용합니다.","Facebook Messenger의 기본 번역 언어는 확장 프로그램 아이콘의 설정에서 선택하세요.")
       - uses: actions/upload-artifact@v4
         with:
           name: Easy_Trans_${{ steps.version.outputs.version }}_win-x64

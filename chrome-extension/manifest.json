@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Easy_Trans Messenger Bridge",
+  "version": "0.1.0",
+  "description": "Easy_Trans automatic translation for Facebook Messenger in Chrome.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://www.messenger.com/*",
+    "https://www.facebook.com/messages/*",
+    "http://192.168.0.102:8000/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": [
+      "https://www.messenger.com/*",
+      "https://www.facebook.com/messages/*"
+    ],
+    "js": ["content.js"],
+    "run_at": "document_idle"
+  }],
+  "action": {
+    "default_title": "Easy_Trans 설정",
+    "default_popup": "popup.html"
+  }
+}
