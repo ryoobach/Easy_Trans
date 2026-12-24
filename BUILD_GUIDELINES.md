@@ -6,8 +6,8 @@
 - Keep this project separate from AutoChat, SeeingQ, Easy PXE, and XMEye.
 
 ## Versioning
-- Latest completed build attempt: 0.52 (GitHub Actions run 52, success).
-- The next build attempt is version 0.53 (GitHub Actions run 53).
+- Latest completed build attempt: 0.53 (GitHub Actions run 53, success).
+- The next build attempt is version 0.54 (GitHub Actions run 54).
 - Increase the version by 0.01 for every new GitHub Actions build run, whether it succeeds or fails.
 - The workflow run number is the monotonically increasing build-attempt counter; never reset it.
 - Keep VERSION.txt as the last completed build baseline and keep app display, executable metadata, ZIP/artifact name, and packaged executable version aligned.
@@ -33,8 +33,10 @@
 - The initial outgoing language must default to Lao (`lo`); English, Thai, and Vietnamese remain selectable.
 - Intercept both Enter and Messenger send-button actions.
 - Never send the Korean source text when translation fails or the input changes while translation is running.
-- For outgoing messages, put the translated text first and the original Korean text below it in the same Messenger message.
-- Verify that both lines are actually present in the Messenger conversation; do not infer delivery from successful compilation.
+- Chrome extension send mode is independently configurable: translated only, translated + original, or original only.
+- Messenger Chrome sending is owned by the MV3 extension; the Windows global keyboard hook must not intercept its Enter key.
+- After the Messenger send action, clear any stale composer text only after the send click has been issued.
+- Verify the selected send mode in the live Messenger conversation; do not infer delivery from successful compilation.
 - Validate API connectivity, Korean-to-Lao translation, composer insertion, and actual send in the live Messenger UI.
 - Validate incoming language detection and Korean translation.
 - Validate per-conversation outgoing language selection.
